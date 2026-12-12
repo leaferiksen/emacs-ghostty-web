@@ -58,13 +58,16 @@ browser tab ── ws ──► bin/app (server.ts, :7778)   static client + /ws
   `kill-emacs` ends it. It is booted explicitly rather than via
   `emacsclient -a ''` so the daemon's init noise never scribbles on the
   tab's canvas and the wait loop stays bounded.
-- `client.js` + `index.html` — ghostty-web `Terminal` with FitAddon, unthemed:
-  no palette is handed to the renderer, since Emacs drives every glyph in the
-  grid down the PTY and feeding a theming engine colours nobody picks there
-  would just be drift waiting to happen. The page keeps a light/dark pair for
-  the two surfaces it draws itself, though — `--terminal-bg`, what shows in
-  the padding around the grid, plus the status pill — tinted to the Modus
-  backgrounds so they stay in step with the frame's own flip with macOS. Also
+- `client.js` + `index.html` — ghostty-web `Terminal` with FitAddon, barely
+  themed: no palette is handed to the renderer, since Emacs drives every glyph
+  in the grid down the PTY and feeding a theming engine colours nobody picks
+  there would just be drift waiting to happen — the sole exception is the
+  cursor pair, because the block cursor is no cell Emacs can paint: the
+  renderer draws it from its theme, and the built-in default goes invisible
+  on a light frame. The page keeps a light/dark pair for everything it paints
+  itself, though — `--terminal-bg`, what shows in the padding around the grid,
+  the status pill, and that cursor, all read from the CSS — tinted to the
+  Modus faces so they stay in step with the frame's own flip with macOS. Also
   a web twin of `internal-border-width` (that padding: FitAddon subtracts it
   so the grid shrinks; each side grows to the safe-area inset where the notch
   or home indicator lives), and a reconnect loop (exponential backoff,

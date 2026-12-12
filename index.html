@@ -24,21 +24,26 @@
            clientWidth/Height, so cols/rows shrink around it — and what shows
            in it is --terminal-bg. */
         --internal-border-width: 20px;
-        /* Two tints because the Emacs frame at the other end of the PTY flips
-           with macOS and the browser's own light/dark follows the same
-           setting, so the border keeps up with it. Backgrounds plus the status
-           pill only: the pill is the one text this page draws, everything else
-           in the tab is glyphs the terminal paints — which is why nothing here
-           feeds the renderer a palette (client.js sets no theme). */
+        /* Pairs, not singles, because the Emacs frame at the other end of
+           the PTY flips with macOS and the browser's own light/dark follows
+           the same setting, so everything this page paints keeps up with it:
+           --terminal-bg in the border around the grid, the status pill (the
+           one text drawn here), and the cursor pair client.js reads for the
+           renderer. Nothing else is fed to the renderer — Emacs decides
+           every cell down the PTY — but the cursor is no cell it can paint:
+           left alone the renderer draws its own dark-surface white. */
         --terminal-bg: #fbf7f0; /* modus-operandi-tinted bg-main */
         --status-bg: #efe9dd;
         --status-fg: #000000;
+        --cursor: #d00000; /* modus-operandi-tinted cursor */
+        --cursor-accent: var(--terminal-bg); /* the glyph over the block */
       }
       @media (prefers-color-scheme: dark) {
         :root {
           --terminal-bg: #0d0e1c; /* modus-vivendi-tinted bg-main */
           --status-bg: #1d2235;
           --status-fg: #ffffff;
+          --cursor: #ff66ff; /* modus-vivendi-tinted cursor */
         }
       }
       html,

@@ -46,22 +46,45 @@ await Promise.all(
 
 await init();
 
-// No `theme`: no point handing a 22-slot palette to a renderer whose every
-// glyph Emacs drives down the PTY anyway. The page does follow light/dark for
-// the two surfaces it draws itself — the border around the grid and the
-// status pill, both in index.html — since the frame behind the PTY flips with
-// macOS and those would otherwise sit out of step with it.
+// One palette slot is genuinely the renderer's own: Emacs decides every cell
+// down the PTY, but the block cursor is no cell — the renderer paints it from
+// its theme, and ghostty-web's built-in pair is tuned for a dark surface
+// (white block, dark accent), all but invisible over a light frame. So the
+// cursor is a third page-owned surface next to the border and the status
+// pill, and like them it pairs light/dark in index.html; the colours live
+// there and are read from the CSS, which is what already flips with macOS the
+// way the frame behind the PTY does. Every other slot stays at the renderer's
+// defaults, because nothing picks them.
+const schemeDark = window.matchMedia("(prefers-color-scheme: dark)");
+const cursorTheme = () => {
+  const vars = getComputedStyle(document.documentElement);
+  return {
+    cursor: vars.getPropertyValue("--cursor").trim(),
+    cursorAccent: vars.getPropertyValue("--cursor-accent").trim(),
+  };
+};
+
 const terminal = new Terminal({
   cursorBlink: true,
   cursorStyle: "block",
   fontSize: 14,
   fontFamily: '"Maple Mono CN", "Symbols Nerd Font Mono", "Symbols Nerd Font", monospace',
   scrollback: 10_000,
+  theme: cursorTheme(),
 });
 const container = document.getElementById("terminal");
 const fitAddon = new FitAddon();
 terminal.loadAddon(fitAddon);
 terminal.open(container);
+
+// --------------------------------------------------------------- theme sync --
+// Keep the cursor in step with the frame's flip. updateOptions() refuses a
+// `theme` change after open() and renderer.setTheme() only swaps the palette
+// in place — neither matters for two colours on the cursor alone: the render
+// loop dirty-tracks rows but repaints the cursor from the live theme every
+// animation frame regardless, and every cell Emacs owns it repaints by
+// itself when the frame flips. So swapping the palette is the whole job.
+schemeDark.addEventListener("change", () => terminal.renderer?.setTheme(cursorTheme()));
 
 // --------------------------------------------------------- font workarounds --
 // Two gaps between WebKit canvas text and this font stack, both invisible
