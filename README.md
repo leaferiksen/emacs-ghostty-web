@@ -70,9 +70,12 @@ browser tab ── ws ──► bin/app (server.ts, :7778)   static client + /ws
   Modus faces so they stay in step with the frame's own flip with macOS. Also
   a web twin of `internal-border-width` (that padding: FitAddon subtracts it
   so the grid shrinks; each side grows to the safe-area inset where the notch
-  or home indicator lives), and a reconnect loop (exponential backoff,
-  impatient again on tab focus). Nothing is resumable client-side by design:
-  state lives in the Emacs server, and a fresh tab gets a fresh frame on it.
+  or home indicator lives, and the bottom edge keeps nothing but that inset,
+  since the echo area is whitespace the frame already draws — so the grid runs
+  flush to the window's last pixel), and a reconnect loop (exponential
+  backoff, impatient again on tab focus). Nothing is resumable client-side by
+  design: state lives in the Emacs server, and a fresh tab gets a fresh frame
+  on it.
 - `emacs-ghostty-web.el` — the Emacs half, loaded from init.el. `bin/shell`
   tags the tab's frame (`-F`); this sets on tagged frames the terminal
   parameter xterm.el would have set had the tab's emulator advertised

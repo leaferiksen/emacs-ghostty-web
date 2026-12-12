@@ -61,11 +61,15 @@
         position: fixed;
         inset: 0;
         /* viewport-fit=cover makes the frame include the notch/home-indicator
-           strips, so each side grows past the border width when the safe area
-           demands it; getComputedStyle hands FitAddon the resolved pixels. */
+           strips, so a side grows past the border width when the safe area
+           demands it; getComputedStyle hands FitAddon the resolved pixels. No
+           border at the bottom edge: the frame's last window is the echo area,
+           already blank under the modeline, so a band of --terminal-bg below it
+           would be whitespace the frame is drawing twice. Only the
+           home-indicator strip stays — 0 wherever there is no such strip. */
         padding: max(var(--internal-border-width), env(safe-area-inset-top))
           max(var(--internal-border-width), env(safe-area-inset-right))
-          max(var(--internal-border-width), env(safe-area-inset-bottom))
+          env(safe-area-inset-bottom)
           max(var(--internal-border-width), env(safe-area-inset-left));
         box-sizing: border-box;
       }
