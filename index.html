@@ -4,6 +4,11 @@
     <meta charset="utf-8" />
     <title>Emacs</title>
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <!-- What Safari paints in its own chrome, so the toolbar and the strip
+         under the home indicator don't sit against the tab's tint as a
+         contrasting bar. Values track --terminal-bg below; nothing in the
+         page's own painting reads these (the border is CSS, the grid is the
+         terminal's). -->
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d0e1c" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbf7f0" />
     <!-- The Emacs E as vector art, from the official Emacs icon (GPL-3.0+,
@@ -14,19 +19,24 @@
     <style>
       :root {
         color-scheme: light dark;
-        /* modus-operandi-tinted: bg-main page, bg-dim chips, fg-main text */
-        --bg: #fbf7f0;
+        /* The web twin of Emacs' (internal-border-width . 20): the terminal's
+           padding IS the border — FitAddon subtracts computed padding from
+           clientWidth/Height, so cols/rows shrink around it — and what shows
+           in it is --terminal-bg. */
+        --internal-border-width: 20px;
+        /* Two tints because the Emacs frame at the other end of the PTY flips
+           with macOS and the browser's own light/dark follows the same
+           setting, so the border keeps up with it. Backgrounds plus the status
+           pill only: the pill is the one text this page draws, everything else
+           in the tab is glyphs the terminal paints — which is why nothing here
+           feeds the renderer a palette (client.js sets no theme). */
+        --terminal-bg: #fbf7f0; /* modus-operandi-tinted bg-main */
         --status-bg: #efe9dd;
         --status-fg: #000000;
-        /* The web twin of Emacs' (internal-border-width . 20): the terminal's
-           padding IS the border, painted in bg — FitAddon subtracts computed
-           padding from clientWidth/Height, so cols/rows shrink around it. */
-        --internal-border-width: 20px;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          /* modus-vivendi-tinted */
-          --bg: #0d0e1c;
+          --terminal-bg: #0d0e1c; /* modus-vivendi-tinted bg-main */
           --status-bg: #1d2235;
           --status-fg: #ffffff;
         }
@@ -35,7 +45,7 @@
       body {
         margin: 0;
         height: 100%;
-        background: var(--bg);
+        background: var(--terminal-bg);
         overscroll-behavior: none;
       }
       body {

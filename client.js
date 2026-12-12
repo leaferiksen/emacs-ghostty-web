@@ -9,61 +9,6 @@
 // the screen. When the frame closes you get a plain shell in the same tab.
 import { FitAddon, Terminal, init } from "/vendor/ghostty-web.js";
 
-// Modus themes' tinted palettes, straight from the palette tables Emacs.app
-// ships (etc/themes/modus-themes.el), so the surface matches the frame this
-// tab drops into: background/foreground are the default face (bg-main +
-// fg-main), cursor/region are the cursor and region faces, and the sixteen
-// ANSI slots are the fg-term-* colours the ansi-color faces map to down a
-// TTY. DARK is modus-vivendi-tinted, LIGHT is modus-operandi-tinted.
-const DARK = {
-  background: "#0D0E1C",
-  foreground: "#FFFFFF",
-  cursor: "#FF66FF",
-  cursorAccent: "#0D0E1C",
-  selectionBackground: "#555A66",
-  selectionForeground: "#FFFFFF",
-  black: "#000000",
-  red: "#FF5F59",
-  green: "#44BC44",
-  yellow: "#D0BC00",
-  blue: "#2FAFFF",
-  magenta: "#FEACD0",
-  cyan: "#00D3D0",
-  white: "#A6A6A6",
-  brightBlack: "#595959",
-  brightRed: "#FF6B55",
-  brightGreen: "#11C777",
-  brightYellow: "#FEC43F",
-  brightBlue: "#79A8FF",
-  brightMagenta: "#B6A0FF",
-  brightCyan: "#6AE4B9",
-  brightWhite: "#FFFFFF",
-};
-const LIGHT = {
-  background: "#FBF7F0",
-  foreground: "#000000",
-  cursor: "#D00000",
-  cursorAccent: "#FBF7F0",
-  selectionBackground: "#C2BCB5",
-  selectionForeground: "#000000",
-  black: "#000000",
-  red: "#A60000",
-  green: "#006300",
-  yellow: "#6D5000",
-  blue: "#0031A9",
-  magenta: "#721045",
-  cyan: "#00598B",
-  white: "#A6A6A6",
-  brightBlack: "#595959",
-  brightRed: "#972500",
-  brightGreen: "#00603F",
-  brightYellow: "#894000",
-  brightBlue: "#3546C2",
-  brightMagenta: "#531AB6",
-  brightCyan: "#005F5F",
-  brightWhite: "#FFFFFF",
-};
-
 const statusEl = document.getElementById("status");
 
 function setStatus(text) {
@@ -101,14 +46,17 @@ await Promise.all(
 
 await init();
 
-const schemeDark = window.matchMedia("(prefers-color-scheme: dark)");
+// No `theme`: no point handing a 22-slot palette to a renderer whose every
+// glyph Emacs drives down the PTY anyway. The page does follow light/dark for
+// the two surfaces it draws itself — the border around the grid and the
+// status pill, both in index.html — since the frame behind the PTY flips with
+// macOS and those would otherwise sit out of step with it.
 const terminal = new Terminal({
   cursorBlink: true,
   cursorStyle: "block",
   fontSize: 14,
   fontFamily: '"Maple Mono CN", "Symbols Nerd Font Mono", "Symbols Nerd Font", monospace',
   scrollback: 10_000,
-  theme: schemeDark.matches ? DARK : LIGHT,
 });
 const container = document.getElementById("terminal");
 const fitAddon = new FitAddon();
@@ -174,18 +122,6 @@ document.fonts.ready.then(() => new Promise((r) => setTimeout(r, 120))).then(() 
 // Tap focuses the hidden input textarea directly; Terminal.focus() targets the
 // container whose beforeinput is prevented, which drops IME composed text.
 container.addEventListener("pointerdown", () => terminal.textarea?.focus());
-
-// --------------------------------------------------------------- theme sync --
-// renderer.setTheme only swaps the palette in place; it schedules no paint and
-// updateOptions() refuses theme changes after open(). So apply the palette and
-// force the same full repaint the terminal itself does on resize.
-function applyScheme(dark) {
-  const { renderer, wasmTerm } = terminal;
-  if (!renderer || !wasmTerm) return;
-  renderer.setTheme(dark ? DARK : LIGHT);
-  renderer.render(wasmTerm, true, terminal.viewportY, terminal, terminal.scrollbarOpacity);
-}
-schemeDark.addEventListener("change", (event) => applyScheme(event.matches));
 
 // ------------------------------------------------------------- OSC 52 sink --
 // Copy from Emacs to the macOS clipboard: the kill ring's newest item is

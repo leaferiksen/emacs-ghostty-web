@@ -58,14 +58,18 @@ browser tab ── ws ──► bin/app (server.ts, :7778)   static client + /ws
   `kill-emacs` ends it. It is booted explicitly rather than via
   `emacsclient -a ''` so the daemon's init noise never scribbles on the
   tab's canvas and the wait loop stays bounded.
-- `client.js` + `index.html` — ghostty-web `Terminal` with FitAddon, the
-  Modus tinted palettes matching the Emacs frame on the other end of the
-  PTY (modus-vivendi-tinted / modus-operandi-tinted, follow the browser's
-  light/dark), a web twin of `internal-border-width` (the container's
-  padding, FitAddon subtracts it so the grid shrinks; each side grows to
-  the safe-area inset where the notch or home indicator lives), and a
-  reconnect loop (exponential backoff, impatient again on tab focus). Nothing is resumable client-side by design: state lives in
-  the Emacs server, and a fresh tab gets a fresh frame on it.
+- `client.js` + `index.html` — ghostty-web `Terminal` with FitAddon, unthemed:
+  no palette is handed to the renderer, since Emacs drives every glyph in the
+  grid down the PTY and feeding a theming engine colours nobody picks there
+  would just be drift waiting to happen. The page keeps a light/dark pair for
+  the two surfaces it draws itself, though — `--terminal-bg`, what shows in
+  the padding around the grid, plus the status pill — tinted to the Modus
+  backgrounds so they stay in step with the frame's own flip with macOS. Also
+  a web twin of `internal-border-width` (that padding: FitAddon subtracts it
+  so the grid shrinks; each side grows to the safe-area inset where the notch
+  or home indicator lives), and a reconnect loop (exponential backoff,
+  impatient again on tab focus). Nothing is resumable client-side by design:
+  state lives in the Emacs server, and a fresh tab gets a fresh frame on it.
 - `emacs-ghostty-web.el` — the Emacs half, loaded from init.el. `bin/shell`
   tags the tab's frame (`-F`); this sets on tagged frames the terminal
   parameter xterm.el would have set had the tab's emulator advertised
