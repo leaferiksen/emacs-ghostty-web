@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Emacs</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d0e1c" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbf7f0" />
+    <!-- The Emacs E as vector art, from the official Emacs icon (GPL-3.0+,
+         Nicolas Petton) via upload.wikimedia.org — the license header travels
+         inside the file. A real icon here also keeps Safari off its fallback
+         404 hunt for /favicon.ico. -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        /* modus-operandi-tinted: bg-main page, bg-dim chips, fg-main text */
+        --bg: #fbf7f0;
+        --status-bg: #efe9dd;
+        --status-fg: #000000;
+        /* The web twin of Emacs' (internal-border-width . 20): the terminal's
+           padding IS the border, painted in bg — FitAddon subtracts computed
+           padding from clientWidth/Height, so cols/rows shrink around it. */
+        --internal-border-width: 20px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          /* modus-vivendi-tinted */
+          --bg: #0d0e1c;
+          --status-bg: #1d2235;
+          --status-fg: #ffffff;
+        }
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        overscroll-behavior: none;
+      }
+      body {
+        -webkit-tap-highlight-color: transparent;
+        -webkit-touch-callout: none;
+      }
+      #terminal {
+        position: fixed;
+        inset: 0;
+        /* viewport-fit=cover makes the frame include the notch/home-indicator
+           strips, so each side grows past the border width when the safe area
+           demands it; getComputedStyle hands FitAddon the resolved pixels. */
+        padding: max(var(--internal-border-width), env(safe-area-inset-top))
+          max(var(--internal-border-width), env(safe-area-inset-right))
+          max(var(--internal-border-width), env(safe-area-inset-bottom))
+          max(var(--internal-border-width), env(safe-area-inset-left));
+        box-sizing: border-box;
+      }
+      /* WebKit paints native editing UI — the caret of the contenteditable
+         container ghostty creates, and of its collapsed selection — in the
+         macOS accent colour, overriding the element colours, and it composites
+         on top of the canvas as a blinking bar at the container's top-left.
+         The canvas draws the real cursor and selection, so all native editing
+         UI wants off. (ghostty-web #122 is the same family.) */
+      html,
+      body,
+      #terminal,
+      #terminal * {
+        caret-color: transparent !important;
+      }
+      #terminal {
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      /* Keep the IME textarea itself selectable so composition still works,
+         but invisible: ghostty-web #122's textarea-at-(0,0) ghost. */
+      #terminal textarea,
+      #terminal input {
+        user-select: text;
+        color: transparent !important;
+        background: transparent !important;
+      }
+      #status {
+        position: fixed;
+        /* Flush with the terminal's edge, as it was when the border was 6px. */
+        top: max(var(--internal-border-width), env(safe-area-inset-top));
+        right: max(var(--internal-border-width), env(safe-area-inset-right));
+        z-index: 1;
+        padding: 2px 8px;
+        border-radius: 10px;
+        background: var(--status-bg);
+        color: var(--status-fg);
+        font: 11px/1.6 ui-monospace, Menlo, monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="terminal"></div>
+    <div id="status" hidden></div>
+    <script type="module" src="/client.js"></script>
+  </body>
+</html>

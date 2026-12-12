@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>net.leaferiksen.emacs-ghostty-web.app</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/leaf/Git/emacs-ghostty-web/bin/app</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>Crashed</key>
+		<true/>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<!-- launchd's default PATH has no Homebrew: app execs bun. -->
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin</string>
+	</dict>
+	<key>StandardOutPath</key>
+	<string>/Users/leaf/Library/Logs/emacs-ghostty-web-app.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/leaf/Library/Logs/emacs-ghostty-web-app.log</string>
+</dict>
+</plist>

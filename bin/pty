@@ -1,0 +1,16 @@
+#!/bin/sh
+# Run the UNMODIFIED upstream ghostty-web demo PTY server. The dependency is
+# @ghostty-web/demo pinned to the `next` dist-tag: CI publishes it from git
+# main (version embeds the commit, bun.lock pins it), and main is what carries
+# the per-run token + origin hardening — the published 0.4.0 "latest" predates
+# all of it and binds every interface. Upgrade story: bun update.
+cd "$(dirname "$0")/.." || exit 1
+PTY_HOME="${EGW_PTY_HOME:-node_modules/@ghostty-web/demo}"
+[ -f "$PTY_HOME/bin/demo.js" ] || { echo "pty: no demo server at $PTY_HOME (bun install?)" >&2; exit 1; }
+export PORT="${PORT:-8081}"
+# auth.js defaults HOST to 127.0.0.1; say it out loud anyway.
+export HOST=127.0.0.1
+# The demo server spawns $SHELL per session; that's our hook for auto-Emacs.
+SHELL="$PWD/bin/shell"
+export SHELL
+exec node "$PTY_HOME/bin/demo.js"

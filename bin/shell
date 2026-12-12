@@ -1,0 +1,79 @@
+#!/bin/sh
+# The login-ish "shell" emacs-ghostty-web puts in every tab: the tab *is* Emacs, drawn
+# on the terminal's own canvas. Spawned directly (no args) by the demo PTY
+# server, which was told to use this file via its SHELL env var (see bin/pty).
+#
+# -t, never -c: the frame must render inside the web terminal, not pop up a
+# GUI window. And nothing else may pop one either: when no server answers the
+# answer is a `--daemon` boot — headless even where LaunchServices does the
+# starting (see the cold-boot block) — never a visible Emacs window. That
+# daemon is the same binary Emacs.app runs (PATH's emacs; the launchd jobs put
+# /opt/homebrew/bin there), runs the same init.el whose server-start this
+# script waits on, and binds the same socket the app would: `server-name`
+# defaults to "server" daemon or not, which is exactly what a plain
+# emacsclient looks for. The daemon also outlives every frame — closing the
+# last tab or window leaves it listening — and only ever dies to kill-emacs.
+SHELL=/bin/zsh
+export SHELL # don't advertise this wrapper as everyone's shell
+
+# Server there? Ask with `-e t`, which answers over the socket without
+# touching a tty. Plain `emacsclient -t` can't double as a redirectable ping:
+# it needs *stdout* on a terminal (else "could not get terminal name", rc=1
+# even with the server up) and pops a frame on every successful poll.
+alive() { emacsclient -q -e t >/dev/null 2>&1; }
+
+if ! alive; then
+	# Cold boot, kept invisible: --daemon detaches once its server
+	# listens, and stderr (daemon notice, init warnings) goes nowhere so
+	# a first tab never scribbles on its own canvas before the frame.
+	# Two tabs booting at once is fine: the loser finds the socket taken
+	# and exits 1; the wait loop then finds the winner's server.
+	#
+	# Boot through LaunchServices, not a bare exec, when PATH's emacs is
+	# Emacs.app's binary. TCC checks file access (iCloud Drive, Desktop,
+	# Documents) against the process launchd made RESPONSIBLE for the
+	# tree — here the PTY server's node image, ungranted and best left
+	# that way (FDA on a versioned Homebrew cellar path is both a sledge-
+	# hammer and stale after brew upgrade). A daemon exec'd under it
+	# stays attributed to node, however it re-execs: its iCloud reads die
+	# EPERM. An app that launchd starts on LaunchServices' word is
+	# responsible for itself, so the Emacs.app grants apply. Same binary,
+	# same init.el, same socket dir (both see the session TMPDIR); open
+	# only changes who signs for it. -n boots its own instance even if
+	# Emacs.app is already running (that one owns no server socket or
+	# we'd not be here); -g keeps it out of the foreground, and --daemon
+	# means no GUI ever appears. A non-bundle emacs falls back to plain
+	# `--daemon` — everything still works, just without the iCloud grant.
+	emacs_bin=$(readlink -f "$(command -v emacs)" 2>/dev/null)
+	app=""
+	case "$emacs_bin" in
+		*.app/*) app="${emacs_bin%%.app/*}.app" ;;
+	esac
+	if [ -n "$app" ]; then
+		open -n -g -a "$app" --args --daemon >/dev/null 2>&1
+	else
+		emacs --daemon >/dev/null 2>&1
+	fi
+	i=0
+	while [ $i -lt 60 ]; do # up to 30s: init.el can be slow
+		alive && break
+		i=$((i + 1))
+		sleep 0.5
+	done
+fi
+
+# The tab becomes Emacs: bare `-t` opens a terminal frame on this tty and
+# blocks until the frame dies — close it with C-x 0, or close the browser tab
+# outright (the PTY dying kills the frame server-side). C-x # does NOT work
+# here: a fileless client owns no server buffer, so server-edit has nothing
+# to finish. Output must stay on the tab's tty (see alive()), hence the guard
+# instead of a redirect; without a tty there is nowhere to draw the frame.
+# The -F tag is the frame's only clue it renders in a browser tab:
+# emacs-ghostty-web.el (my/finish-egw-frame) turns on OSC 52 kills for
+# tagged frames only, so the daemon's GUI frames and other terminals' tty
+# frames stay untouched.
+[ -t 1 ] && emacsclient -t -F '((emacs-ghostty-web . t))'
+
+# Floor: once the Emacs frame closes (or if Emacs never came up) this tab is
+# still a real shell; `exit` closes the tab.
+exec /bin/zsh -il

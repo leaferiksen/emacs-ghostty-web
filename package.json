@@ -1,0 +1,15 @@
+{
+  "name": "emacs-ghostty-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bin/app",
+    "app": "bin/app",
+    "pty": "bin/pty",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@ghostty-web/demo": "next",
+    "ghostty-web": "next"
+  }
+}

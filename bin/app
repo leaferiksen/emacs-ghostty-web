@@ -1,0 +1,8 @@
+#!/bin/sh
+# Serve the emacs-ghostty-web client: static files + same-origin /ws proxy (token- and
+# Origin-munging) in front of bin/pty.
+cd "$(dirname "$0")/.." || exit 1
+export EGW_PORT="${EGW_PORT:-7778}"
+export EGW_BIND="${EGW_BIND:-127.0.0.1}"
+export EGW_UPSTREAM="${EGW_UPSTREAM:-ws://127.0.0.1:8081/ws}"
+exec bun run server.ts
