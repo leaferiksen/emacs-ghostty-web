@@ -75,7 +75,10 @@ browser tab ── ws ──► bin/app (server.ts, :7778)   static client + /ws
   flush to the window's last pixel), and a reconnect loop (exponential
   backoff, impatient again on tab focus). Nothing is resumable client-side by
   design: state lives in the Emacs server, and a fresh tab gets a fresh frame
-  on it.
+  on it. The page also cancels the browser's
+  context menu outright: the right-click is reported down the PTY and Emacs
+  paints the menu in the grid (context-menu-mode over xterm-mouse-mode), so
+  Safari's native menu had no job here but to cover that one.
 - `emacs-ghostty-web.el` — the Emacs half, loaded from init.el. `bin/shell`
   tags the tab's frame (`-F`); this sets on tagged frames the terminal
   parameter xterm.el would have set had the tab's emulator advertised

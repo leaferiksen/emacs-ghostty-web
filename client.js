@@ -146,6 +146,16 @@ document.fonts.ready.then(() => new Promise((r) => setTimeout(r, 120))).then(() 
 // container whose beforeinput is prevented, which drops IME composed text.
 container.addEventListener("pointerdown", () => terminal.textarea?.focus());
 
+// ------------------------------------------------------------ context menu --
+// Right-click belongs to Emacs: xterm-mouse-mode reports the button down the
+// PTY and context-menu-mode draws the menu in the grid itself — ghostty-web's
+// own contextmenu handler never prevents the default, so Safari stacked its
+// native menu on top of the one Emacs painted. Nothing on this page needs the
+// browser's menu (copy leaves by OSC 52, paste is Cmd-V through the textarea),
+// so cancel it document-wide: the border is the page's painting too.
+// No stopPropagation — upstream's handler still runs, it just can't win.
+document.addEventListener("contextmenu", (event) => event.preventDefault());
+
 // ------------------------------------------------------------- OSC 52 sink --
 // Copy from Emacs to the macOS clipboard: the kill ring's newest item is
 // emitted down the PTY as OSC 52 (emacs-ghostty-web.el's
