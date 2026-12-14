@@ -183,10 +183,40 @@ document.addEventListener("contextmenu", (event) => event.preventDefault());
 // those ghostty-web's encoder answers nothing at all: the keystroke is still
 // prevented, just in silence, so Option keys reached Emacs as *nothing*
 // measured against this page — a dead modifier (ghostty-web #109). Answer
-// escape+letter instead, the letter derived from the physical key as the
-// terminal would have typed it. Claim unshifted letters alone: the rest of
-// Option — shifted letters, digits, punctuation — keeps dying exactly as
-// silently as before, a promise of nothing broken rather than of M-$ fixed.
+// escape+base instead, the base read off the physical key as the terminal
+// would have typed it: the composed glyph belongs to the layout, the base to
+// the key. Ghostty's macos-option-as-alt makes all of Option Meta and this
+// follows it across the keyboard — digits and punctuation too (⌥⇧, composes
+// the dead macron "¯" on this keyboard, yet means M-<), since those glyphs
+// only ever died prevented here. Letters keep their narrower rule: claimed
+// unshifted even when the layout did not compose, so a keyboard whose
+// Option sends bare letters gets M- too.
+//
+// Base characters per physical key, US QWERTY: unshifted then shifted, i.e.
+// what the key types with no Option at all — the character Meta prefixes.
+const OPTION_BASES = {
+  Digit1: "1!",
+  Digit2: "2@",
+  Digit3: "3#",
+  Digit4: "4$",
+  Digit5: "5%",
+  Digit6: "6^",
+  Digit7: "7&",
+  Digit8: "8*",
+  Digit9: "9(",
+  Digit0: "0)",
+  Minus: "-_",
+  Equal: "=+",
+  BracketLeft: "[{",
+  BracketRight: "]}",
+  Backslash: "\\|",
+  Grave: "`~",
+  Semicolon: ";:",
+  Quote: "'\"",
+  Comma: ",<",
+  Period: ".>",
+  Slash: "/?",
+};
 
 // Ownership of a keydown, asked before ghostty-web sees it: null when
 // ghostty-web's own handling is the right one, "browser" when the key is
@@ -198,8 +228,14 @@ function keyOwnership({ code, key, ctrlKey, metaKey, shiftKey, altKey }) {
   // One character of key means a character was actually produced — "Dead"
   // and "Unidentified" are longer, and their keystrokes belong to whatever
   // keyboard machinery is mid-flight.
-  if (altKey && !shiftKey && key.length === 1 && /^Key[A-Z]$/.test(code)) {
-    return "\x1b" + code[3].toLowerCase();
+  if (altKey && key.length === 1) {
+    if (/^Key[A-Z]$/.test(code)) return shiftKey ? null : "\x1b" + code[3].toLowerCase();
+    // Digits and punctuation are claimed only once Option has composed a
+    // glyph over them — the sure sign the keystroke meant the modifier —
+    // and it stays the layout's own business whether it composes at all.
+    if (key.charCodeAt(0) > 0x7f && Object.hasOwn(OPTION_BASES, code)) {
+      return "\x1b" + OPTION_BASES[code][shiftKey ? 1 : 0];
+    }
   }
   return null;
 }

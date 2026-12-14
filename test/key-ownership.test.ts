@@ -9,14 +9,16 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
+// How a tty spells Meta: a leading escape before the base character.
+const meta = (c: string) => "\x1b" + c;
 // C-v as the PTY wants it — quoted-insert — and with Meta on, which a tty
 // spells with a leading ESC.
 const C_V = "\x16";
-const META_C_V = "\x1b" + C_V;
-// Option over a letter, likewise: escape plus the physical letter, never the
+const META_C_V = meta(C_V);
+// Option over a key, likewise: escape plus the base character, never the
 // macOS-composed character the keyboard produced for it.
-const META_F = "\x1b" + "f";
-const META_T = "\x1b" + "t";
+const META_F = meta("f");
+const META_T = meta("t");
 
 type Key = {
   code?: string;
@@ -33,7 +35,7 @@ type Press = { stopped: number; prevented: number; typed: string[] };
 
 function makeClient() {
   const src = readFileSync(new URL("../client.js", import.meta.url), "utf8");
-  const start = src.indexOf("function keyOwnership");
+  const start = src.indexOf("const OPTION_BASES");
   const end = /\n+\/\/ -+ OSC 52 sink -+/.exec(src)?.index ?? -1;
   if (start === -1 || end === -1 || end < start) {
     throw new Error("key ownership section not found in client.js");
@@ -143,28 +145,46 @@ describe("who owns which key", () => {
     "C-v is quoted-insert, not a paste": [{ code: "KeyV", ctrlKey: true }, C_V],
     "Alt-Ctrl-V keeps its meta": [{ code: "KeyV", ctrlKey: true, altKey: true }, META_C_V],
     // The characters macOS composes for Option are exactly the ones the tty
-    // must never see: the physical letter with an escape in front, always.
+    // must never see: the base character with an escape in front, always.
+    // These fixtures are real recorded keystrokes of this keyboard.
     "Alt-F means Meta-F, not 'ƒ'": [{ code: "KeyF", altKey: true, key: "ƒ" }, META_F],
     "Alt-T means Meta-T, not '†'": [{ code: "KeyT", altKey: true, key: "†" }, META_T],
     "Alt-F on a layout that did not compose": [{ code: "KeyF", altKey: true, key: "f" }, META_F],
+    "Alt-Shift-Comma means M-<, not dead macron": [
+      { code: "Comma", altKey: true, shiftKey: true, key: "¯" },
+      meta("<"),
+    ],
+    "Alt-Shift-Period means M->, not dead breve": [
+      { code: "Period", altKey: true, shiftKey: true, key: "˘" },
+      meta(">"),
+    ],
+    "Alt-Equal means M-=, not '≠'": [{ code: "Equal", altKey: true, key: "≠" }, meta("=")],
+    "Alt-1 means M-1, not '¡'": [{ code: "Digit1", altKey: true, key: "¡" }, meta("1")],
+    "Alt-Minus means M--, not '·'": [{ code: "Minus", altKey: true, key: "·" }, meta("-")],
+    "Alt-Quote means M-', not 'Ä'": [{ code: "Quote", altKey: true, key: "Ä" }, meta("'")],
+    "Alt-Shift-Quote means M-\", not 'Ä' shifted": [
+      { code: "Quote", altKey: true, shiftKey: true, key: "˙" },
+      meta('"'),
+    ],
   };
   for (const [name, [key, bytes]] of Object.entries(oursKeys)) {
     it(name, () => expect(press(key)).toEqual(ours(bytes)));
   }
 
   // Keys ghostty-web encodes properly — control letters and digits, plain
-  // text, shifted special keys — plus the Option keys this page chose not to
-  // claim: a shifted letter, a digit or a punctuation key carrying Option is
-  // how their user types the glyph they want, dead keys are mid-accent, so
-  // all of them stay exactly as silent (or not) as they were.
+  // text, shifted special keys — plus the Option keys this page chooses not
+  // to claim: a shifted letter is how "Ó" gets typed, a layout that composed
+  // nothing for a punctuation key stays that keyboard's own affair, dead and
+  // unidentified keys are mid-accent, and a physical key absent from US
+  // QWERTY has no base character to offer.
   const ghostys: Record<string, Key> = {
     "C-a": { code: "KeyA", ctrlKey: true },
     "C-SPC": { code: "Space", ctrlKey: true },
     "C-1": { code: "Digit1", ctrlKey: true },
     "typing x": { code: "KeyX" },
     "Alt-Shift-F (Ó is wanted)": { code: "KeyF", altKey: true, shiftKey: true, key: "Ó" },
-    "Alt-1 (¡ is wanted)": { code: "Digit1", altKey: true, key: "¡" },
-    "Alt-Minus (· is wanted)": { code: "Minus", altKey: true, key: "·" },
+    "Alt-Comma on a layout that composed nothing": { code: "Comma", altKey: true, key: "," },
+    "Alt-IntlBackslash (no US base for it)": { code: "IntlBackslash", altKey: true, key: "§" },
     "Alt-E as a dead key": { code: "KeyE", altKey: true, key: "Dead" },
     "Alt-Ctrl-F": { code: "KeyF", altKey: true, ctrlKey: true },
     "Shift-Tab": { code: "Tab", shiftKey: true },
