@@ -87,8 +87,10 @@ asked per keystroke, on a document-capture listener, before the renderer sees
 it. The policy, in one breath:
 
 - **Cmd belongs to browser and macOS:** handed back untouched (stopPropagation
-  only — a prevented key is a key Safari stops hearing), except Cmd-V and
-  Cmd-C, clipboard work this page genuinely does.
+  only — a prevented key is a key Safari stops hearing), except the clipboard
+  trio: Cmd-V pastes through the textarea, and Cmd-C and Cmd-X *are* Emacs
+  commands here — M-w and C-w typed down the PTY, region and clipboard left
+  to Emacs and the OSC 52 contract (see “Copy and cut are keystrokes”).
 - **Ctrl-V goes to the PTY** as quoted-insert: ghostty-web took it for a paste
   shortcut and steps aside for a paste event no macOS browser ever sends.
   Ctrl-Shift-V stays its paste hatch for keyboards whose browser does paste on
@@ -104,6 +106,21 @@ it. The policy, in one breath:
 
 Full reasoning lives in the comment block above `keyOwnership` and
 `test/key-ownership.test.ts` pins every case.
+
+## Copy and cut are keystrokes (client.js)
+
+Cmd-C and Cmd-X type **M-w** and **C-w** down the PTY — the very commands a
+macOS GUI Emacs binds those keys to — and the copy source is the region
+Emacs itself owns: made by keyboard, or by a mouse drag reported under
+xterm-mouse-mode. Wherever the selection came from, the region lives on
+the server, and what a kill leaves goes to the macOS clipboard by the OSC
+52 contract (the three-file contract above). Nothing on the page reads
+ghostty-web's selection: it knows only mouse drags, and upstream keeps one
+only while the app leaves the mouse alone — which is the mouse-silent zsh
+floor, never an Emacs frame, and there the release-time auto-copy already
+copies it; that is all that surface is for. On the floor these keys are
+just bytes too — zsh answers C-w as a shell word kill, and ⌘X means what
+the floor says it means; the tab is a terminal, keystroke is keystroke.
 
 ## Rendering constraints (client.js, index.html)
 

@@ -15,6 +15,10 @@ const meta = (c: string) => "\x1b" + c;
 // spells with a leading ESC.
 const C_V = "\x16";
 const META_C_V = meta(C_V);
+// Cmd-C and Cmd-X are not the clipboard API on this page: they are the
+// keystrokes they mirror on a macOS GUI Emacs, M-w and C-w, typed at Emacs.
+const META_W = meta("w");
+const C_W = "\x17";
 // Option over a key, likewise: escape plus the base character, never the
 // macOS-composed character the keyboard produced for it.
 const META_F = meta("f");
@@ -122,7 +126,6 @@ describe("the keydown listener", () => {
       { code: "KeyA", ctrlKey: true }, // C-a
       { code: "KeyV", ctrlKey: true, shiftKey: true }, // the paste hatch
       { code: "KeyV", metaKey: true }, // paste, through the textarea
-      { code: "KeyC", metaKey: true }, // copy, when a selection is up
       { code: "KeyV", ctrlKey: true, metaKey: true }, // Cmd beats Ctrl
       { code: "Enter" },
     ]) {
@@ -152,6 +155,12 @@ describe("who owns which key", () => {
   const oursKeys: Record<string, [Key, string]> = {
     "C-v is quoted-insert, not a paste": [{ code: "KeyV", ctrlKey: true }, C_V],
     "Alt-Ctrl-V keeps its meta": [{ code: "KeyV", ctrlKey: true, altKey: true }, META_C_V],
+    // Cmd-C and Cmd-X answer as the keystrokes they mirror on a macOS GUI
+    // Emacs: M-w and C-w at Emacs, whose region the mouse or keyboard made
+    // and whose kill then leaves by OSC 52. ghostty-web's renderer never
+    // hears them: it has no copy worth making under a mouse-reporting app.
+    "Cmd-C is M-w, not a renderer copy": [{ code: "KeyC", metaKey: true }, META_W],
+    "Cmd-X is C-w, not a renderer cut": [{ code: "KeyX", metaKey: true }, C_W],
     // The characters macOS composes for Option are exactly the ones the tty
     // must never see: the base character with an escape in front, always.
     // These fixtures are real recorded keystrokes of this keyboard.

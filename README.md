@@ -41,8 +41,11 @@ expansion.
 - A tab *is* Emacs. Close the frame with **`C-x 0`** (or close the tab) and
   the tab drops to a plain `zsh -il`. The daemon outlives every frame: all
   tabs can die and it keeps listening for the next one.
-- `Cmd-C` copies, `Cmd-V` pastes. Everything `Cmd` belongs to the browser and
-  macOS stays theirs; Option means Meta; right-click opens the Emacs menu.
+- **`Cmd-C` copies, `Cmd-X` cuts, `Cmd-V` pastes.** The first two are the
+  Emacs commands they mirror — `M-w` and `C-w` — so a region selected by
+  keyboard or mouse copies the same, straight to the macOS clipboard.
+  Everything `Cmd` belongs to the browser and macOS otherwise stays theirs;
+  Option means Meta; right-click opens the Emacs menu.
 
 ## Stop, develop, update
 

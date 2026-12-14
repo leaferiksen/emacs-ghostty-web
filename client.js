@@ -167,9 +167,17 @@ document.addEventListener("contextmenu", (event) => event.preventDefault());
 // Cmd belongs to the browser and macOS. The encoder has no Super modifier, so
 // a prevented combo was wrong twice over — Cmd-Y arrived at Emacs as "y" and
 // never arrived at Safari as a shortcut. Hand every combo back untouched,
-// except Cmd-V, where the textarea turns Safari's paste into PTY input, and
-// Cmd-C, where ghostty-web copies its selection and answers false when there
-// is none — that false being exactly what leaves Safari's own copy working.
+// with three clipboard exceptions. Cmd-V, where the textarea turns Safari's
+// paste into PTY input. And Cmd-C and Cmd-X, which answer as the keystrokes
+// a macOS GUI Emacs binds them to — M-w and C-w, typed straight down the
+// PTY. The region is Emacs' own then, made by keyboard or by a mouse drag
+// reported to it, and what those kills leave rides out to the clipboard on
+// the OSC 52 contract that already carries every kill from a tagged frame.
+// ghostty-web's selection plays no part: it knows only mouse drags, and
+// upstream keeps one only while the app leaves the mouse alone — never
+// inside a tty Emacs frame, which reports the mouse. The region Emacs owns
+// is the single copy source, and these keystrokes reach it directly. With
+// no region Emacs just says so in the echo area, answered all the same.
 //
 // Ctrl-V belongs to the PTY: ghostty-web takes it for a paste shortcut and
 // steps aside for a paste event no macOS browser sends, so quoted-insert —
@@ -231,7 +239,12 @@ function keyOwnership({ code, key, keyCode, isComposing, ctrlKey, metaKey, shift
   // ghostty-web is right to let it be.
   const dead = keyCode === 229 && altKey && !ctrlKey && !shiftKey && /^Key[A-Z]$/.test(code);
   if ((isComposing || keyCode === 229) && !dead) return null;
-  if (metaKey) return code === "KeyC" || code === "KeyV" ? null : "browser";
+  if (metaKey) {
+    if (code === "KeyV") return null; // Safari pastes, the textarea turns it into input
+    if (code === "KeyC") return "\x1bw"; // M-w: kill-ring-save, the region as Emacs owns it
+    if (code === "KeyX") return "\x17"; // C-w: kill-region, likewise
+    return "browser";
+  }
   if (ctrlKey) return code === "KeyV" && !shiftKey ? (altKey ? "\x1b" : "") + "\x16" : null;
   // One character of key means a character was actually produced — "Dead"
   // and "Unidentified" are longer, and their keystrokes belong to whatever
