@@ -94,8 +94,11 @@ browser tab ── ws ──► bin/app (server.ts, :7778)   static client + /ws
   (Option-T a `†`) and the encoder swallows those in silence — a dead
   modifier — so every composed Option keystroke now goes down the PTY as ESC
   plus the physical key's base character (Option-Shift-Comma a dead `¯`, but
-  M-< all the same), the way Ghostty's macos-option-as-alt means it; only
-  shifted letters keep typing their glyph, since Ó beats M-S-F.
+  M-< all the same), the way Ghostty's macos-option-as-alt means it; even the
+  accents Option arms dead (Option-E/N, popup over the cursor and all) answer
+  Meta — macOS composing an é nobody asked the terminal for, its pop-up and
+  left-over accent dismissed with the keystroke. Only shifted letters keep
+  typing their glyph, since Ó beats M-S-F.
 - `emacs-ghostty-web.el` — the Emacs half, loaded from init.el. `bin/shell`
   tags the tab's frame (`-F`); this sets on tagged frames the terminal
   parameter xterm.el would have set had the tab's emulator advertised

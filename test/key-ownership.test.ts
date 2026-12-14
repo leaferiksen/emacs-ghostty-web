@@ -1,4 +1,4 @@
-// Key ownership unit tests. The answer is six event fields and a string, so
+// Key ownership unit tests. The answer is eight event fields and a string, so
 // instead of keeping a copy that could drift the section is lifted out of
 // client.js at run time and evaluated against a stubbed document/terminal —
 // which also puts the listener that enforces the answer under test, since
@@ -91,8 +91,16 @@ const ours = (bytes: string): Press => ({ stopped: 1, prevented: 1, typed: [byte
 describe("the keydown listener", () => {
   it("is the first look the page gets at a key", () => {
     // ghostty-web's own listener is a bubble listener on the container, so
-    // only a capture listener on an ancestor can outrank it.
-    expect(client.attached.map(({ type, capture }) => [type, capture])).toEqual([["keydown", true]]);
+    // only a capture listener on an ancestor can outrank it — and the
+    // composition trio that follows is equally first in line for its own
+    // events, which is how a dead accent's leftovers get met at the door.
+    expect(client.attached.map(({ type, capture }) => [type, capture])).toEqual([
+      ["keydown", true],
+      ["compositionstart", true],
+      ["compositionend", true],
+      ["beforeinput", true],
+      ["input", true],
+    ]);
   });
 
   it("gives Safari its shortcuts back without defaulting them", () => {
@@ -166,6 +174,32 @@ describe("who owns which key", () => {
       { code: "Quote", altKey: true, shiftKey: true, key: "˙" },
       meta('"'),
     ],
+    // What Safari hands over when macOS arms an accent dead — recorded from
+    // this keyboard's Option-E and Option-N: keyCode 229, "the OS is
+    // composing", here merely Meta in an accent's clothing.
+    "Alt-E dead accent (´, 229) means M-e": [
+      { code: "KeyE", altKey: true, key: "´", keyCode: 229 },
+      meta("e"),
+    ],
+    "Alt-N dead accent (˜, 229) means M-n": [
+      { code: "KeyN", altKey: true, key: "˜", keyCode: 229 },
+      meta("n"),
+    ],
+    "Alt-E dead, 'Dead' and 229 together": [
+      { code: "KeyE", altKey: true, key: "Dead", keyCode: 229 },
+      meta("e"),
+    ],
+    // And the shape a real press actually has: Safari starts composing
+    // before the keydown of the accent itself, recorded from this page
+    // (compositionstart first, then keydown 229 with isComposing true).
+    "Alt-E dead while Safari composes": [
+      { code: "KeyE", altKey: true, key: "´", keyCode: 229, isComposing: true },
+      meta("e"),
+    ],
+    "Alt-N dead while Safari composes": [
+      { code: "KeyN", altKey: true, key: "˜", keyCode: 229, isComposing: true },
+      meta("n"),
+    ],
   };
   for (const [name, [key, bytes]] of Object.entries(oursKeys)) {
     it(name, () => expect(press(key)).toEqual(ours(bytes)));
@@ -186,6 +220,10 @@ describe("who owns which key", () => {
     "Alt-Comma on a layout that composed nothing": { code: "Comma", altKey: true, key: "," },
     "Alt-IntlBackslash (no US base for it)": { code: "IntlBackslash", altKey: true, key: "§" },
     "Alt-E as a dead key": { code: "KeyE", altKey: true, key: "Dead" },
+    "Alt-Shift-E (its dead ˝ stays a glyph)": { code: "KeyE", altKey: true, shiftKey: true, key: "˝", keyCode: 229 },
+    "a bare 229 is the OS composing": { code: "KeyE", keyCode: 229 },
+    "229 composing, but no Option held, is IME work": { code: "KeyE", keyCode: 229, isComposing: true },
+    "Alt-Ctrl-E at 229 likewise": { code: "KeyE", altKey: true, ctrlKey: true, key: "´", keyCode: 229 },
     "Alt-Ctrl-F": { code: "KeyF", altKey: true, ctrlKey: true },
     "Shift-Tab": { code: "Tab", shiftKey: true },
     "a bare key with no modifiers": { code: "Minus" },
@@ -203,6 +241,8 @@ describe("a keystroke in the middle of an IME composition", () => {
     "C-v": { code: "KeyV", ctrlKey: true, isComposing: true },
     "a dead key (keyCode 229)": { code: "KeyV", ctrlKey: true, keyCode: 229 },
     "Cmd-Y": { code: "KeyY", metaKey: true, isComposing: true },
+    "Alt-E mid-composition of é": { code: "KeyE", altKey: true, key: "é", isComposing: true },
+    "Alt-Shift-E dead and composing stays a glyph": { code: "KeyE", altKey: true, shiftKey: true, key: "˝", keyCode: 229, isComposing: true },
   };
   for (const [name, key] of Object.entries(composing)) {
     it(`leaves ${name} to the IME`, () => expect(press(key)).toEqual(TO_GHOSTTY));

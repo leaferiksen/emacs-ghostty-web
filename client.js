@@ -190,7 +190,13 @@ document.addEventListener("contextmenu", (event) => event.preventDefault());
 // the dead macron "¯" on this keyboard, yet means M-<), since those glyphs
 // only ever died prevented here. Letters keep their narrower rule: claimed
 // unshifted even when the layout did not compose, so a keyboard whose
-// Option sends bare letters gets M- too.
+// Option sends bare letters gets M- too. And so do the accents Option arms
+// dead — ⌥E and ⌥N on this keyboard — which macOS does not hand to the page
+// whole at all: Safari begins composing before the keystroke's own keydown
+// arrives (compositionstart, then keyCode 229 with isComposing true), with
+// a popup over the cursor to prove it. It is building é, an accent waiting
+// for its vowel; a tty hears Meta-e, so answer that, ahead of the
+// composition claiming the keystroke for itself.
 //
 // Base characters per physical key, US QWERTY: unshifted then shifted, i.e.
 // what the key types with no Option at all — the character Meta prefixes.
@@ -222,13 +228,24 @@ const OPTION_BASES = {
 // ghostty-web's own handling is the right one, "browser" when the key is
 // Safari's and macOS' — ghostty-web must not even see it — or the bytes the
 // PTY gets in its place.
-function keyOwnership({ code, key, ctrlKey, metaKey, shiftKey, altKey }) {
+function keyOwnership({ code, key, keyCode, isComposing, ctrlKey, metaKey, shiftKey, altKey }) {
+  // A dead accent arrives already composing: Safari starts the composition
+  // — compositionstart, compositionupdate, input — before the keystroke's
+  // own keydown, which then reaches listeners as keyCode 229, isComposing
+  // true. So the accent over an unshifted Option letter, the OS building an
+  // é the terminal never asked for, is recognised before anything concedes
+  // to the keyboard machinery; that machinery keeps everything else — a
+  // bare 229, or composing without Option held is an input method at work,
+  // and ghostty-web is right to let it be.
+  const dead = keyCode === 229 && altKey && !ctrlKey && !shiftKey && /^Key[A-Z]$/.test(code);
+  if ((isComposing || keyCode === 229) && !dead) return null;
   if (metaKey) return code === "KeyC" || code === "KeyV" ? null : "browser";
   if (ctrlKey) return code === "KeyV" && !shiftKey ? (altKey ? "\x1b" : "") + "\x16" : null;
   // One character of key means a character was actually produced — "Dead"
   // and "Unidentified" are longer, and their keystrokes belong to whatever
-  // keyboard machinery is mid-flight.
-  if (altKey && key.length === 1) {
+  // keyboard machinery is mid-flight; the dead accent above is the one
+  // exception, machinery this page means to interrupt.
+  if (altKey && (key.length === 1 || dead)) {
     if (/^Key[A-Z]$/.test(code)) return shiftKey ? null : "\x1b" + code[3].toLowerCase();
     // Digits and punctuation are claimed only once Option has composed a
     // glyph over them — the sure sign the keystroke meant the modifier —
@@ -250,15 +267,75 @@ function keyOwnership({ code, key, ctrlKey, metaKey, shiftKey, altKey }) {
 document.addEventListener(
   "keydown",
   (event) => {
-    // Mid-composition the keystrokes are the IME's, ours to ignore as
-    // ghostty-web ignores them — same guard, same reasons.
-    if (event.isComposing || event.keyCode === 229) return;
+    // The composing and dead-key guards are part of the answer now: what
+    // belongs to the OS's keyboard machinery is settled per keystroke, not
+    // by stepping aside before asking any questions.
     const owned = keyOwnership(event);
     if (owned === null) return;
     event.stopPropagation();
     if (owned === "browser") return;
     event.preventDefault();
     terminal.input(owned, true); // true: out through onData, i.e. down the PTY
+    // The accent Safari began before the keystroke outlives it; dissolve
+    // the input context it was composing in so its leftovers never arrive.
+    if (event.keyCode === 229) abandonComposition();
+  },
+  true,
+);
+
+// preventDefault cannot unstart a composition that started before the
+// keystroke it belongs to: blur-focus aside, whatever the accent goes on to
+// commit travels two roads into the PTY — ghostty-web forwards a finished
+// composition's data, and its beforeinput handler forwards inserted text —
+// and the wire was measured carrying our ESC-e followed by a stray "´" into
+// Emacs. So while the doomed composition lives, both roads close: the end
+// event reaches ghostty-web with its data read away to nothing (its state
+// stays truthful, only the payload goes), and inserts are met captured,
+// prevented and stopped. The door stands only while that composition is the
+// live one — typing during it belongs to the dead accent anyway, and the OS
+// routes it into the composition rather than to the terminal — and closes
+// when the composition ends, with a timer behind it for one that ends
+// without saying so, so no later input method loses a keystroke to it.
+let swallowing = false;
+let composing = false;
+function abandonComposition() {
+  swallowing = true;
+  const el = document.activeElement;
+  if (el && el !== document.body) {
+    el.blur();
+    el.focus();
+  }
+  setTimeout(() => (swallowing = false), 250);
+}
+document.addEventListener("compositionstart", () => (composing = true), true);
+document.addEventListener("compositionend", (event) => {
+  const doomed = swallowing;
+  composing = false;
+  swallowing = false;
+  if (doomed) {
+    try {
+      Object.defineProperty(event, "data", { value: "" }); // ghostty-web sends its data; today it has none
+    } catch {}
+  }
+}, true);
+document.addEventListener(
+  "beforeinput",
+  (event) => {
+    if (!swallowing) return;
+    if (!composing) {
+      swallowing = false; // this insert is not the accent's: it waits for no door
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  },
+  true,
+);
+document.addEventListener(
+  "input",
+  (event) => {
+    if (!swallowing || !composing) return;
+    if (event.target.tagName === "TEXTAREA") event.target.value = ""; // marked-text debris, for tidiness
   },
   true,
 );
