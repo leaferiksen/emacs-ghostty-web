@@ -1,0 +1,170 @@
+// Key ownership unit tests. The answer is five event fields and a string, so
+// instead of keeping a copy that could drift the section is lifted out of
+// client.js at run time and evaluated against a stubbed document/terminal —
+// which also puts the listener that enforces the answer under test, since
+// handing a keystroke to Safari without defaulting it is the whole trick.
+//
+// Run with: bun test
+
+import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+
+// C-v as the PTY wants it — quoted-insert — and with Meta on, which a tty
+// spells with a leading ESC.
+const C_V = "\x16";
+const META_C_V = "\x1b" + C_V;
+
+type Key = {
+  code?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+  isComposing?: boolean;
+  keyCode?: number;
+};
+
+type Press = { stopped: number; prevented: number; typed: string[] };
+
+function makeClient() {
+  const src = readFileSync(new URL("../client.js", import.meta.url), "utf8");
+  const start = src.indexOf("function keyOwnership");
+  const end = /\n+\/\/ -+ OSC 52 sink -+/.exec(src)?.index ?? -1;
+  if (start === -1 || end === -1 || end < start) {
+    throw new Error("key ownership section not found in client.js");
+  }
+
+  const typed: string[] = [];
+  const attached: { type: string; capture: boolean; fn: (event: never) => void }[] = [];
+  const document = {
+    addEventListener: (type: string, fn: (event: never) => void, capture = false) => {
+      attached.push({ type, fn, capture });
+    },
+  };
+  const terminal = {
+    input: (data: string, echo: boolean) => {
+      // echo has to be true: the byte belongs on the PTY, not in the emulator.
+      typed.push(echo ? data : `<written:${data}>`);
+    },
+  };
+  new Function("document", "terminal", `${src.slice(start, end)};`)(document, terminal);
+
+  const keydown = attached.find((l) => l.type === "keydown");
+  // A fake keydown that counts what the listener does to it, the way
+  // defaultPrevented and the propagation path settle it in a real browser.
+  const press = (key: Key): Press => {
+    const event = {
+      stopped: 0,
+      prevented: 0,
+      stopPropagation() {
+        this.stopped++;
+      },
+      preventDefault() {
+        this.prevented++;
+      },
+      ...key,
+    };
+    keydown?.fn(event as never);
+    return { stopped: event.stopped, prevented: event.prevented, typed: typed.splice(0) };
+  };
+  return { attached, press };
+}
+
+const client = makeClient();
+const { press } = client;
+
+// What each answer looks like once the listener has acted on it.
+const TO_BROWSER = { stopped: 1, prevented: 0, typed: [] }; // Safari's, default intact
+const TO_GHOSTTY = { stopped: 0, prevented: 0, typed: [] }; // untouched, ghostty-web's
+const ours = (bytes: string): Press => ({ stopped: 1, prevented: 1, typed: [bytes] });
+
+describe("the keydown listener", () => {
+  it("is the first look the page gets at a key", () => {
+    // ghostty-web's own listener is a bubble listener on the container, so
+    // only a capture listener on an ancestor can outrank it.
+    expect(client.attached.map(({ type, capture }) => [type, capture])).toEqual([["keydown", true]]);
+  });
+
+  it("gives Safari its shortcuts back without defaulting them", () => {
+    // prevented: 0 is the point — a prevented key is a key Safari never hears,
+    // which is how Cmd-Y and Cmd-Shift-T were disappearing — and stopped: 1 is
+    // how ghostty-web is kept from preventing it downstream.
+    expect(press({ code: "KeyY", metaKey: true })).toEqual(TO_BROWSER);
+    expect(press({ code: "KeyT", metaKey: true, shiftKey: true })).toEqual(TO_BROWSER);
+  });
+
+  it("answers C-v itself, default included", () => {
+    // Answered here, so no native edit may follow it.
+    expect(press({ code: "KeyV", ctrlKey: true })).toEqual(ours(C_V));
+  });
+
+  it("leaves keys ghostty-web encodes alone", () => {
+    for (const key of [
+      { code: "KeyA" }, // typed text
+      { code: "KeyA", ctrlKey: true }, // C-a
+      { code: "KeyV", ctrlKey: true, shiftKey: true }, // the paste hatch
+      { code: "KeyV", metaKey: true }, // paste, through the textarea
+      { code: "KeyC", metaKey: true }, // copy, when a selection is up
+      { code: "KeyV", ctrlKey: true, metaKey: true }, // Cmd beats Ctrl
+      { code: "Enter" },
+    ]) {
+      expect(press(key)).toEqual(TO_GHOSTTY);
+    }
+  });
+});
+
+describe("who owns which key", () => {
+  // Each of these used to reach the PTY as the bare letter the shortcut was
+  // spelled with, having been taken from Safari on the way.
+  const safaris: Record<string, Key> = {
+    "Cmd-Y (history)": { code: "KeyY", metaKey: true },
+    "Cmd-Shift-T (a reopened tab)": { code: "KeyT", metaKey: true, shiftKey: true },
+    "Cmd-R (reload)": { code: "KeyR", metaKey: true },
+    "Cmd-W (a closed tab)": { code: "KeyW", metaKey: true },
+    "Cmd-A (select all)": { code: "KeyA", metaKey: true },
+    "Cmd-1 (a tab number)": { code: "Digit1", metaKey: true },
+    "Cmd-[ (back)": { code: "BracketLeft", metaKey: true },
+    "Cmd-Space": { code: "Space", metaKey: true },
+    "Cmd itself": { code: "MetaLeft", metaKey: true },
+  };
+  for (const [name, key] of Object.entries(safaris)) {
+    it(`hands ${name} to the browser`, () => expect(press(key)).toEqual(TO_BROWSER));
+  }
+
+  const oursKeys: Record<string, [Key, string]> = {
+    "C-v is quoted-insert, not a paste": [{ code: "KeyV", ctrlKey: true }, C_V],
+    "Alt-Ctrl-V keeps its meta": [{ code: "KeyV", ctrlKey: true, altKey: true }, META_C_V],
+  };
+  for (const [name, [key, bytes]] of Object.entries(oursKeys)) {
+    it(name, () => expect(press(key)).toEqual(ours(bytes)));
+  }
+
+  // Keys ghostty-web encodes properly: control letters and digits, plain text,
+  // Option combos, shifted special keys. All of them stay as they were.
+  const ghostys: Record<string, Key> = {
+    "C-a": { code: "KeyA", ctrlKey: true },
+    "C-SPC": { code: "Space", ctrlKey: true },
+    "C-1": { code: "Digit1", ctrlKey: true },
+    "typing x": { code: "KeyX" },
+    "Alt-F": { code: "KeyF", altKey: true },
+    "Shift-Tab": { code: "Tab", shiftKey: true },
+    "a bare key with no modifiers": { code: "Minus" },
+  };
+  for (const [name, key] of Object.entries(ghostys)) {
+    it(`leaves ${name} to ghostty-web`, () => expect(press(key)).toEqual(TO_GHOSTTY));
+  }
+});
+
+describe("a keystroke in the middle of an IME composition", () => {
+  // Composition owns the keys it is busy building, so nothing is claimed —
+  // Safari's shortcuts included, which it already had mid-composition because
+  // ghostty-web's handler steps aside there first.
+  const composing: Record<string, Key> = {
+    "C-v": { code: "KeyV", ctrlKey: true, isComposing: true },
+    "a dead key (keyCode 229)": { code: "KeyV", ctrlKey: true, keyCode: 229 },
+    "Cmd-Y": { code: "KeyY", metaKey: true, isComposing: true },
+  };
+  for (const [name, key] of Object.entries(composing)) {
+    it(`leaves ${name} to the IME`, () => expect(press(key)).toEqual(TO_GHOSTTY));
+  }
+});

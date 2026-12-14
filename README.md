@@ -79,6 +79,17 @@ browser tab ── ws ──► bin/app (server.ts, :7778)   static client + /ws
   context menu outright: the right-click is reported down the PTY and Emacs
   paints the menu in the grid (context-menu-mode over xterm-mouse-mode), so
   Safari's native menu had no job here but to cover that one.
+  Keys get the same triage, because ghostty-web ends every key it maps with
+  `preventDefault` — Cmd included — and its encoder has no Super modifier, so a
+  Cmd combo both vanished from Safari and arrived in Emacs as the bare letter
+  the shortcut was spelled with (Cmd-Y a typed `y`, Cmd-Shift-T a `t`, one
+  stolen shortcut apiece). In a tab Cmd belongs to the browser and macOS, so
+  every Cmd combo is handed back before the renderer sees it — except Cmd-V and
+  Cmd-C, clipboard work this page genuinely does. Ctrl-V is the hole in the
+  other direction: ghostty-web takes it for a paste shortcut and steps aside
+  for a paste event no macOS browser ever sends, so the client puts C-v
+  (quoted-insert) on the PTY itself and leaves Ctrl-Shift-V as the paste hatch
+  for keyboards whose browser does paste on a Ctrl combo.
 - `emacs-ghostty-web.el` — the Emacs half, loaded from init.el. `bin/shell`
   tags the tab's frame (`-F`); this sets on tagged frames the terminal
   parameter xterm.el would have set had the tab's emulator advertised

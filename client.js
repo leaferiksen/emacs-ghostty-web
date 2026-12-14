@@ -156,6 +156,61 @@ container.addEventListener("pointerdown", () => terminal.textarea?.focus());
 // No stopPropagation — upstream's handler still runs, it just can't win.
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 
+// ------------------------------------------------------------ key ownership --
+// Who owns a keystroke is not a call ghostty-web makes with its encoder: it
+// ends every key it maps with preventDefault, whether or not it had anything
+// to send. For a Cmd combo that is wrong twice over: the encoder has no Super
+// modifier, so the PTY gets the bare letter the shortcut was spelled with —
+// measured against this page, Cmd-Y arrived as "y", Cmd-Shift-T as "t" and
+// Cmd-R as "r" — a character Emacs never asked for *and* a Safari shortcut
+// nobody told Safari about. In a tab Cmd belongs to the browser and macOS, so
+// hand every Cmd combo back untouched. The exceptions are the two combos this
+// page does implement: Cmd-V, where the textarea turns Safari's paste into
+// PTY input, and Cmd-C, where ghostty-web copies its selection and answers
+// false when there is none — that false being exactly what leaves Safari's
+// own copy working.
+//
+// Ctrl-V is the same hole from the other side of the sheet. ghostty-web takes
+// it for the paste shortcut other platforms' browsers have and steps aside
+// for a paste event a macOS browser never sends, so C-v — quoted-insert, the
+// key for typing a literal keystroke — vanished without a trace. Say it here
+// instead. Ctrl-Shift-V stays ghostty-web's: on a keyboard whose browser
+// really does paste on a Ctrl combo that is still how its user pastes, and a
+// macOS browser never pastes on it, so nothing is lost either way.
+
+// Ownership of a keydown, asked before ghostty-web sees it: null when
+// ghostty-web's own handling is the right one, "browser" when the key is
+// Safari's and macOS' — ghostty-web must not even see it — or the bytes the
+// PTY gets in its place.
+function keyOwnership({ code, ctrlKey, metaKey, shiftKey, altKey }) {
+  if (metaKey) return code === "KeyC" || code === "KeyV" ? null : "browser";
+  if (ctrlKey && code === "KeyV" && !shiftKey) return (altKey ? "\x1b" : "") + "\x16";
+  return null;
+}
+
+// Asking first means capturing on `document`: ghostty-web listens for keydown
+// on the container in the bubble phase and the target is the IME textarea
+// inside it, so a document-capture listener is the guaranteed first look — and
+// stopPropagation is what keeps its handler out of the answer. For "browser"
+// the default action must survive: a prevented key is a key Safari stops
+// hearing, which is exactly how Cmd-Y disappeared. A byte that is ours gets
+// prevented, because it is answered here and no native edit may follow it.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    // Mid-composition the keystrokes are the IME's, ours to ignore as
+    // ghostty-web ignores them — same guard, same reasons.
+    if (event.isComposing || event.keyCode === 229) return;
+    const owned = keyOwnership(event);
+    if (owned === null) return;
+    event.stopPropagation();
+    if (owned === "browser") return;
+    event.preventDefault();
+    terminal.input(owned, true); // true: out through onData, i.e. down the PTY
+  },
+  true,
+);
+
 // ------------------------------------------------------------- OSC 52 sink --
 // Copy from Emacs to the macOS clipboard: the kill ring's newest item is
 // emitted down the PTY as OSC 52 (emacs-ghostty-web.el's
