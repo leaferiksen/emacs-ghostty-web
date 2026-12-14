@@ -89,7 +89,12 @@ browser tab ── ws ──► bin/app (server.ts, :7778)   static client + /ws
   other direction: ghostty-web takes it for a paste shortcut and steps aside
   for a paste event no macOS browser ever sends, so the client puts C-v
   (quoted-insert) on the PTY itself and leaves Ctrl-Shift-V as the paste hatch
-  for keyboards whose browser does paste on a Ctrl combo.
+  for keyboards whose browser does paste on a Ctrl combo. Option is Meta to a
+  tty, but macOS hands the page the composed character an Option key produces
+  (Option-T a `†`) and the encoder swallows those in silence — a dead modifier
+  — so unshifted Option letters go down the PTY as ESC plus the physical
+  letter, while shifted letters, digits and punctuation keep typing the glyph
+  their user wanted.
 - `emacs-ghostty-web.el` — the Emacs half, loaded from init.el. `bin/shell`
   tags the tab's frame (`-F`); this sets on tagged frames the terminal
   parameter xterm.el would have set had the tab's emulator advertised

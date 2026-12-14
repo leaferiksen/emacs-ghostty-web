@@ -1,4 +1,4 @@
-// Key ownership unit tests. The answer is five event fields and a string, so
+// Key ownership unit tests. The answer is six event fields and a string, so
 // instead of keeping a copy that could drift the section is lifted out of
 // client.js at run time and evaluated against a stubbed document/terminal —
 // which also puts the listener that enforces the answer under test, since
@@ -13,9 +13,14 @@ import { readFileSync } from "node:fs";
 // spells with a leading ESC.
 const C_V = "\x16";
 const META_C_V = "\x1b" + C_V;
+// Option over a letter, likewise: escape plus the physical letter, never the
+// macOS-composed character the keyboard produced for it.
+const META_F = "\x1b" + "f";
+const META_T = "\x1b" + "t";
 
 type Key = {
   code?: string;
+  key?: string;
   ctrlKey?: boolean;
   metaKey?: boolean;
   shiftKey?: boolean;
@@ -62,6 +67,9 @@ function makeClient() {
       preventDefault() {
         this.prevented++;
       },
+      // A real KeyboardEvent always has a key; tests spell the interesting
+      // ones, the rest get the nothing-produced placeholder.
+      key: "",
       ...key,
     };
     keydown?.fn(event as never);
@@ -134,19 +142,31 @@ describe("who owns which key", () => {
   const oursKeys: Record<string, [Key, string]> = {
     "C-v is quoted-insert, not a paste": [{ code: "KeyV", ctrlKey: true }, C_V],
     "Alt-Ctrl-V keeps its meta": [{ code: "KeyV", ctrlKey: true, altKey: true }, META_C_V],
+    // The characters macOS composes for Option are exactly the ones the tty
+    // must never see: the physical letter with an escape in front, always.
+    "Alt-F means Meta-F, not 'ƒ'": [{ code: "KeyF", altKey: true, key: "ƒ" }, META_F],
+    "Alt-T means Meta-T, not '†'": [{ code: "KeyT", altKey: true, key: "†" }, META_T],
+    "Alt-F on a layout that did not compose": [{ code: "KeyF", altKey: true, key: "f" }, META_F],
   };
   for (const [name, [key, bytes]] of Object.entries(oursKeys)) {
     it(name, () => expect(press(key)).toEqual(ours(bytes)));
   }
 
-  // Keys ghostty-web encodes properly: control letters and digits, plain text,
-  // Option combos, shifted special keys. All of them stay as they were.
+  // Keys ghostty-web encodes properly — control letters and digits, plain
+  // text, shifted special keys — plus the Option keys this page chose not to
+  // claim: a shifted letter, a digit or a punctuation key carrying Option is
+  // how their user types the glyph they want, dead keys are mid-accent, so
+  // all of them stay exactly as silent (or not) as they were.
   const ghostys: Record<string, Key> = {
     "C-a": { code: "KeyA", ctrlKey: true },
     "C-SPC": { code: "Space", ctrlKey: true },
     "C-1": { code: "Digit1", ctrlKey: true },
     "typing x": { code: "KeyX" },
-    "Alt-F": { code: "KeyF", altKey: true },
+    "Alt-Shift-F (Ó is wanted)": { code: "KeyF", altKey: true, shiftKey: true, key: "Ó" },
+    "Alt-1 (¡ is wanted)": { code: "Digit1", altKey: true, key: "¡" },
+    "Alt-Minus (· is wanted)": { code: "Minus", altKey: true, key: "·" },
+    "Alt-E as a dead key": { code: "KeyE", altKey: true, key: "Dead" },
+    "Alt-Ctrl-F": { code: "KeyF", altKey: true, ctrlKey: true },
     "Shift-Tab": { code: "Tab", shiftKey: true },
     "a bare key with no modifiers": { code: "Minus" },
   };

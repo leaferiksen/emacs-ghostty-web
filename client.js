@@ -177,14 +177,30 @@ document.addEventListener("contextmenu", (event) => event.preventDefault());
 // instead. Ctrl-Shift-V stays ghostty-web's: on a keyboard whose browser
 // really does paste on a Ctrl combo that is still how its user pastes, and a
 // macOS browser never pastes on it, so nothing is lost either way.
+//
+// Option is Meta to a tty — spelled with a leading escape — but macOS hands
+// the page the keyboard's composed character (⌥T arrives as "†"), and on
+// those ghostty-web's encoder answers nothing at all: the keystroke is still
+// prevented, just in silence, so Option keys reached Emacs as *nothing*
+// measured against this page — a dead modifier (ghostty-web #109). Answer
+// escape+letter instead, the letter derived from the physical key as the
+// terminal would have typed it. Claim unshifted letters alone: the rest of
+// Option — shifted letters, digits, punctuation — keeps dying exactly as
+// silently as before, a promise of nothing broken rather than of M-$ fixed.
 
 // Ownership of a keydown, asked before ghostty-web sees it: null when
 // ghostty-web's own handling is the right one, "browser" when the key is
 // Safari's and macOS' — ghostty-web must not even see it — or the bytes the
 // PTY gets in its place.
-function keyOwnership({ code, ctrlKey, metaKey, shiftKey, altKey }) {
+function keyOwnership({ code, key, ctrlKey, metaKey, shiftKey, altKey }) {
   if (metaKey) return code === "KeyC" || code === "KeyV" ? null : "browser";
-  if (ctrlKey && code === "KeyV" && !shiftKey) return (altKey ? "\x1b" : "") + "\x16";
+  if (ctrlKey) return code === "KeyV" && !shiftKey ? (altKey ? "\x1b" : "") + "\x16" : null;
+  // One character of key means a character was actually produced — "Dead"
+  // and "Unidentified" are longer, and their keystrokes belong to whatever
+  // keyboard machinery is mid-flight.
+  if (altKey && !shiftKey && key.length === 1 && /^Key[A-Z]$/.test(code)) {
+    return "\x1b" + code[3].toLowerCase();
+  }
   return null;
 }
 
