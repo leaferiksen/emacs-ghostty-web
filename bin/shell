@@ -16,6 +16,18 @@
 SHELL=/bin/zsh
 export SHELL # don't advertise this wrapper as everyone's shell
 
+# launchd hands daemons and agents no locale: LANG and every LC_* arrive
+# unset here. Emacs proper doesn't care — it speaks UTF-8 from the binary
+# up — but `emacsclient` transcodes between the tab's terminal and the
+# daemon's UTF-8 by the locale it sees at start, and "C" means 7-bit: every
+# non-ASCII byte a paste carries arrives meta-escaped as ESC + low7, and
+# what `xterm--pasted-text` then reads is a modified integer key event, not
+# a character — Cmd-V of `‘` dies "Wrong type argument: char-or-string-p"
+# on M-b (`E2` & 0x7f = `b`). Default the session to a UTF-8 locale — and
+# only default: a real terminal brings its own locale, and that stays put.
+: "${LANG=en_US.UTF-8}"
+export LANG
+
 # Server there? Ask with `-e t`, which answers over the socket without
 # touching a tty. Plain `emacsclient -t` can't double as a redirectable ping:
 # it needs *stdout* on a terminal (else "could not get terminal name", rc=1

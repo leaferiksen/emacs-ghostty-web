@@ -163,6 +163,19 @@ never scribbles on the tab's canvas and the wait loop stays bounded. Two tabs
 booting at once is fine: the loser finds the socket taken and exits 1, then
 finds the winner's server.
 
+## The locale the tab never had (bin/shell)
+
+launchd hands agents no `LANG`/`LC_*`, and it is *`emacsclient`* — not the
+daemon — whose keyboard coding follows the environment: in a C locale the
+client meta-escapes every non-ASCII byte (ESC + low 7 bits) before the
+daemon's UTF-8 decoder ever sees it. A Cmd-V paste of `‘` therefore arrives
+as `M-b` (`E2 & 0x7f`), and `xterm--pasted-text`'s insert dies on the
+integer event: `char-or-string-p, 134217826` (`0x8000062`). Nothing on the
+wire is at fault — ghostty-web, the proxy and the demo server all pass
+bytes verbatim — so `bin/shell` defaults `LANG=en_US.UTF-8` only when unset
+(a real terminal's own locale stays put). The daemon's environment is
+irrelevant to this; the frame's comes from the client's handshake.
+
 ## Closing a frame
 
 `C-x 0`, or closing the tab outright (the PTY dying kills the frame
