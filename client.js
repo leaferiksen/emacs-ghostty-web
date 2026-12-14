@@ -78,12 +78,12 @@ terminal.loadAddon(fitAddon);
 terminal.open(container);
 
 // --------------------------------------------------------------- theme sync --
-// Keep the cursor in step with the frame's flip. updateOptions() refuses a
-// `theme` change after open() and renderer.setTheme() only swaps the palette
-// in place — neither matters for two colours on the cursor alone: the render
-// loop dirty-tracks rows but repaints the cursor from the live theme every
-// animation frame regardless, and every cell Emacs owns it repaints by
-// itself when the frame flips. So swapping the palette is the whole job.
+// Keep the cursor in step with the frame's flip: updateOptions() refuses a
+// `theme` change after open(), and renderer.setTheme() only swaps the palette
+// in place — fine for two colours on the cursor alone, since the render loop
+// dirty-tracks rows but repaints the cursor from the live theme every
+// animation frame regardless, and every cell Emacs owns repaints itself when
+// the frame flips. Swapping the palette is the whole job.
 schemeDark.addEventListener("change", () => terminal.renderer?.setTheme(cursorTheme()));
 
 // --------------------------------------------------------- font workarounds --
@@ -94,12 +94,11 @@ schemeDark.addEventListener("change", () => terminal.renderer?.setTheme(cursorTh
 //    font fallback skips PUA by design), so the Nerd Font icons the Emacs
 //    frame emits are tofu however the list is ordered. The renderer paints
 //    one codepoint per fillText call, which lets us pick the family per
-//    string: PUA gets the Symbols faces in front — the Mono variant, whose
-//    glyphs occupy exactly one cell — while everything else keeps the
-//    normal stack.
-// 2. ghostty-web sizes cells from the INK box of "M" (cap height), but
-//    Maple Mono's em box is a third taller, so every glyph overflowed its
-//    row. Re-measure from the font box (em ascent + descent) instead.
+//    string: PUA gets a Symbols face in front — the Mono variant, whose
+//    glyphs occupy exactly one cell — everything else keeps the normal stack.
+// 2. ghostty-web sizes cells from the INK box of "M" (cap height), while
+//    Maple Mono's em box is a third taller — every glyph overflowed its row.
+//    Re-measure from the font box (em ascent + descent) instead.
 
 const PRIVATE_USE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/u;
 const upstreamFillText = CanvasRenderingContext2D.prototype.fillText;
@@ -125,7 +124,10 @@ terminal.renderer.measureFont = () => {
   // upstream), NOT rounded up to a whole CSS pixel: Maple Mono's advance is
   // 8.4 px at 14 px, and a 9 px cell left every word trailing its grid
   // position by 0.6 px per cell, so the cursor landed on top of the glyph
-  // a few columns down from the cell it belongs to.
+  // a few columns down from the cell it belongs to. Nor is the fractional
+  // advance itself usable: fractional cell widths put hairline seams between
+  // cells under inverted and selection backgrounds at most font sizes on
+  // Retina — whole device pixels are what renders solid at any size.
   const dpr = window.devicePixelRatio || 1;
   return {
     width: Math.round(m.width * dpr) / dpr,
@@ -157,49 +159,42 @@ container.addEventListener("pointerdown", () => terminal.textarea?.focus());
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 
 // ------------------------------------------------------------ key ownership --
-// Who owns a keystroke is not a call ghostty-web makes with its encoder: it
-// ends every key it maps with preventDefault, whether or not it had anything
-// to send. For a Cmd combo that is wrong twice over: the encoder has no Super
-// modifier, so the PTY gets the bare letter the shortcut was spelled with —
-// measured against this page, Cmd-Y arrived as "y", Cmd-Shift-T as "t" and
-// Cmd-R as "r" — a character Emacs never asked for *and* a Safari shortcut
-// nobody told Safari about. In a tab Cmd belongs to the browser and macOS, so
-// hand every Cmd combo back untouched. The exceptions are the two combos this
-// page does implement: Cmd-V, where the textarea turns Safari's paste into
-// PTY input, and Cmd-C, where ghostty-web copies its selection and answers
-// false when there is none — that false being exactly what leaves Safari's
-// own copy working.
+// Who owns a keystroke is not a call ghostty-web makes: it ends every key it
+// maps with preventDefault, whether or not its encoder had anything to send,
+// so ownership is settled before the renderer sees the key. Three rulings,
+// each measured against this page:
 //
-// Ctrl-V is the same hole from the other side of the sheet. ghostty-web takes
-// it for the paste shortcut other platforms' browsers have and steps aside
-// for a paste event a macOS browser never sends, so C-v — quoted-insert, the
-// key for typing a literal keystroke — vanished without a trace. Say it here
-// instead. Ctrl-Shift-V stays ghostty-web's: on a keyboard whose browser
-// really does paste on a Ctrl combo that is still how its user pastes, and a
-// macOS browser never pastes on it, so nothing is lost either way.
+// Cmd belongs to the browser and macOS. The encoder has no Super modifier, so
+// a prevented combo was wrong twice over — Cmd-Y arrived at Emacs as "y" and
+// never arrived at Safari as a shortcut. Hand every combo back untouched,
+// except Cmd-V, where the textarea turns Safari's paste into PTY input, and
+// Cmd-C, where ghostty-web copies its selection and answers false when there
+// is none — that false being exactly what leaves Safari's own copy working.
 //
-// Option is Meta to a tty — spelled with a leading escape — but macOS hands
-// the page the keyboard's composed character (⌥T arrives as "†"), and on
-// those ghostty-web's encoder answers nothing at all: the keystroke is still
-// prevented, just in silence, so Option keys reached Emacs as *nothing*
-// measured against this page — a dead modifier (ghostty-web #109). Answer
-// escape+base instead, the base read off the physical key as the terminal
-// would have typed it: the composed glyph belongs to the layout, the base to
-// the key. Ghostty's macos-option-as-alt makes all of Option Meta and this
-// follows it across the keyboard — digits and punctuation too (⌥⇧, composes
-// the dead macron "¯" on this keyboard, yet means M-<), since those glyphs
-// only ever died prevented here. Letters keep their narrower rule: claimed
-// unshifted even when the layout did not compose, so a keyboard whose
-// Option sends bare letters gets M- too. And so do the accents Option arms
-// dead — ⌥E and ⌥N on this keyboard — which macOS does not hand to the page
-// whole at all: Safari begins composing before the keystroke's own keydown
-// arrives (compositionstart, then keyCode 229 with isComposing true), with
-// a popup over the cursor to prove it. It is building é, an accent waiting
-// for its vowel; a tty hears Meta-e, so answer that, ahead of the
-// composition claiming the keystroke for itself.
+// Ctrl-V belongs to the PTY: ghostty-web takes it for a paste shortcut and
+// steps aside for a paste event no macOS browser sends, so quoted-insert —
+// the key for typing a literal keystroke — vanished without a trace. Say it
+// here instead. Ctrl-Shift-V stays ghostty-web's for browsers that really do
+// paste on a Ctrl combo; a macOS browser never fires it, so nothing is lost.
 //
-// Base characters per physical key, US QWERTY: unshifted then shifted, i.e.
-// what the key types with no Option at all — the character Meta prefixes.
+// Option is Meta to a tty — a leading escape — but macOS hands the page the
+// keyboard's composed character (⌥T arrives as "†"), and the encoder answers
+// those in silence: prevented, nothing sent (ghostty-web #109). Answer ESC +
+// the physical key's base, as the terminal would have typed it: the composed
+// glyph belongs to the layout, the base to the key. Ghostty's
+// macos-option-as-alt makes all of Option Meta and this follows it — digits
+// and punctuation included once Option composes a glyph over them (⌥⇧,
+// composes this keyboard's dead macron "¯" yet means M-<), since those glyphs
+// only ever died prevented here. Letters are claimed unshifted even when the
+// layout did not compose, so a keyboard whose Option sends bare letters gets
+// M- too. The accents that go dead — ⌥E and ⌥N — macOS never hands over whole
+// at all: Safari starts composing before the keystroke's own keydown arrives
+// (compositionstart, then keyCode 229, isComposing true, a popup over the
+// cursor to prove it), building an é nobody asked the terminal for; a tty
+// hears Meta-e, so answer that before the composition claims the keystroke.
+//
+// Base characters per physical key, US QWERTY: unshifted then shifted — what
+// the key types with no Option at all, the character Meta prefixes.
 const OPTION_BASES = {
   Digit1: "1!",
   Digit2: "2@",
@@ -229,14 +224,11 @@ const OPTION_BASES = {
 // Safari's and macOS' — ghostty-web must not even see it — or the bytes the
 // PTY gets in its place.
 function keyOwnership({ code, key, keyCode, isComposing, ctrlKey, metaKey, shiftKey, altKey }) {
-  // A dead accent arrives already composing: Safari starts the composition
-  // — compositionstart, compositionupdate, input — before the keystroke's
-  // own keydown, which then reaches listeners as keyCode 229, isComposing
-  // true. So the accent over an unshifted Option letter, the OS building an
-  // é the terminal never asked for, is recognised before anything concedes
-  // to the keyboard machinery; that machinery keeps everything else — a
-  // bare 229, or composing without Option held is an input method at work,
-  // and ghostty-web is right to let it be.
+  // The dead accent from the block above — already composing when its own
+  // keydown arrives, so recognised before anything concedes to the keyboard
+  // machinery. That machinery keeps everything else: a bare 229, or
+  // composing without Option held, is an input method at work, and
+  // ghostty-web is right to let it be.
   const dead = keyCode === 229 && altKey && !ctrlKey && !shiftKey && /^Key[A-Z]$/.test(code);
   if ((isComposing || keyCode === 229) && !dead) return null;
   if (metaKey) return code === "KeyC" || code === "KeyV" ? null : "browser";
@@ -341,16 +333,15 @@ document.addEventListener(
 );
 
 // ------------------------------------------------------------- OSC 52 sink --
-// Copy from Emacs to the macOS clipboard: the kill ring's newest item is
-// emitted down the PTY as OSC 52 (emacs-ghostty-web.el's
-// my/finish-egw-frame flips that on for tagged frames, leaving xterm.el to
-// do the cutting) and we act as the clipboard provider, because ghostty-web
-// is not one — it parses no OSC beyond a title regex, so these sequences
-// would otherwise die in the write.
-// Strip them from the stream and hand the payload to the browser clipboard;
-// every app sees it, exactly like paste in the other direction already works.
-// Safari gates clipboard writes on recent user activation, but a kill is a
-// keystroke and the round trip is loopback, so the window is still open.
+// Copy from Emacs to the macOS clipboard: my/finish-egw-frame in
+// emacs-ghostty-web.el makes tagged frames emit each kill down the PTY as
+// OSC 52 (xterm.el does the cutting), and this is the clipboard provider
+// ghostty-web is not — it parses no OSC beyond a title regex, so these
+// sequences would die in the write. Strip them from the stream and hand the
+// payload to the browser clipboard; every app sees it, like paste in the
+// other direction already works. Safari gates clipboard writes on recent
+// user activation — a kill is a keystroke and the round trip is loopback,
+// so the window is still open.
 
 const OSC52 = /\x1b\]52;[A-Za-z0-9;]*;(\??[A-Za-z0-9+/=]*)(?:\x07|\x1b\\)/g;
 // OSC 52 can straddle websocket frames; OSC paints nothing, so holding back
@@ -397,6 +388,10 @@ function copyToClipboard(base64) {
 }
 
 // ------------------------------------------------------------ connection ----
+// Reconnecting forever, with backoff reset on focus/online, is the boot-time
+// contract: pty and app start in any order and restarts stay invisible to an
+// open tab. Nothing resumable here — state lives in the Emacs server, so the
+// fresh socket simply gets a fresh frame (see header).
 
 let ws = null;
 let sent = { cols: -1, rows: -1 };

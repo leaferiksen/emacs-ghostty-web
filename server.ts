@@ -8,7 +8,8 @@
 // upgrade only when the Origin header exactly matches its own Host — which a
 // browser tab served from *this* port can never satisfy legitimately. So we
 // fetch the token and mirror the Origin server-side, and hand the browser a
-// plain same-origin /ws. web-terminal and the demo server both stay pristine.
+// plain same-origin /ws. Nothing else from upstream — not the renderer served
+// from /vendor, not the demo server — is patched here.
 import { join } from "node:path";
 
 const HERE = import.meta.dir;
@@ -51,11 +52,9 @@ const MIME: Record<string, string> = {
   ".wasm": "application/wasm",
   ".ttf": "font/ttf",
 };
-// Safari on this machine does not resolve the Maple/Nerd Font families that
-// are installed in ~/Library/Fonts by name in the browser (Emacs and CLI
-// tools see them fine; canvas silently falls back to Menlo). Serving the
-// bytes so client.js registers them as web fonts is the deterministic fix —
-// and keeps the repo free of font binaries (both families are OFL anyway).
+// Serving ~/Library/Fonts by HTTP because Safari on this machine resolves
+// those families by no other name (the full story is in client.js's FACES);
+// the fonts stay out of the repo — both families are OFL anyway.
 const FONT_DIR = join(process.env.HOME ?? "", "Library/Fonts");
 const FONTS = new Set([
   "MapleMono-CN-Regular.ttf",
