@@ -58,39 +58,86 @@ function makeClient() {
       typed.push(echo ? data : `<written:${data}>`);
     },
   };
-  new Function("document", "terminal", `${src.slice(start, end)};`)(document, terminal);
+  // The section now also reaches for the container: the sweep at a
+  // composition's end takes out the text nodes and <BR>s a composition that
+  // landed in the contenteditable container leaves behind. The stub holds a
+  // fixed set of children — debris, plus the canvas and textarea that must
+  // never be touched — and counts what was removed.
+  const stubNode = (nodeType: number, tagName?: string, data?: string) => ({
+    nodeType,
+    tagName,
+    data,
+    removed: 0,
+    remove() {
+      this.removed++;
+    },
+  });
+  const container = {
+    childNodes: [stubNode(3, undefined, "´"), stubNode(1, "BR"), stubNode(1, "CANVAS"), stubNode(1, "TEXTAREA")],
+  };
+  new Function("document", "terminal", "container", `${src.slice(start, end)};`)(document, terminal, container);
 
   const keydown = attached.find((l) => l.type === "keydown");
+  const keyup = attached.find((l) => l.type === "keyup");
+  const compositionEnd = attached.find((l) => l.type === "compositionend");
   // A fake keydown that counts what the listener does to it, the way
   // defaultPrevented and the propagation path settle it in a real browser.
   const press = (key: Key): Press => {
-    const event = {
-      stopped: 0,
-      prevented: 0,
-      stopPropagation() {
-        this.stopped++;
-      },
-      preventDefault() {
-        this.prevented++;
-      },
-      // A real KeyboardEvent always has a key; tests spell the interesting
-      // ones, the rest get the nothing-produced placeholder.
-      key: "",
-      ...key,
-    };
+    const event = makeEvent(key);
     keydown?.fn(event as never);
     return { stopped: event.stopped, prevented: event.prevented, typed: typed.splice(0) };
   };
-  return { attached, press };
+  // A fake keyup — the dead accent's answer rides it, the keydown's keyCode
+  // 229 carrying no letter. A keyup keeps its default and its propagation:
+  // nothing downstream wants a prevented keyup.
+  const release = (key: Key): Press => {
+    const event = makeEvent(key);
+    keyup?.fn(event as never);
+    return { stopped: event.stopped, prevented: event.prevented, typed: typed.splice(0) };
+  };
+  // A fake compositionend. The handler reads the data away with
+  // defineProperty when the door was open — the stub's data is writable, so
+  // a test can see what became of it — and sweeps the container's debris
+  // either way.
+  const compositionEndEvent = (data: string) => {
+    const event = { data };
+    compositionEnd?.fn(event as never);
+    return event;
+  };
+  return { attached, press, release, compositionEndEvent, container };
+}
+
+function makeEvent(key: Key) {
+  return {
+    stopped: 0,
+    prevented: 0,
+    stopPropagation() {
+      this.stopped++;
+    },
+    preventDefault() {
+      this.prevented++;
+    },
+    // A real KeyboardEvent always has a key; tests spell the interesting
+    // ones, the rest get the nothing-produced placeholder.
+    key: "",
+    ...key,
+  };
 }
 
 const client = makeClient();
-const { press } = client;
+const { press, release, compositionEndEvent, container } = client;
 
 // What each answer looks like once the listener has acted on it.
 const TO_BROWSER = { stopped: 1, prevented: 0, typed: [] }; // Safari's, default intact
 const TO_GHOSTTY = { stopped: 0, prevented: 0, typed: [] }; // untouched, ghostty-web's
 const ours = (bytes: string): Press => ({ stopped: 1, prevented: 1, typed: [bytes] });
+// A claimed keydown that leaves no byte yet — the dead accent's keydown,
+// whose letter waits for the keyup that carries it.
+const CLAIMED = { stopped: 1, prevented: 1, typed: [] };
+// A keyup that answered a pending dead accent, and one with nothing pending:
+// a keyup is never stopped or prevented, whoever it belongs to.
+const answered = (bytes: string): Press => ({ stopped: 0, prevented: 0, typed: [bytes] });
+const IGNORED = { stopped: 0, prevented: 0, typed: [] };
 
 describe("the keydown listener", () => {
   it("is the first look the page gets at a key", () => {
@@ -98,8 +145,11 @@ describe("the keydown listener", () => {
     // only a capture listener on an ancestor can outrank it — and the
     // composition trio that follows is equally first in line for its own
     // events, which is how a dead accent's leftovers get met at the door.
+    // The keyup beside the keydown is the dead accent's answer riding the
+    // first event that carries its letter.
     expect(client.attached.map(({ type, capture }) => [type, capture])).toEqual([
       ["keydown", true],
+      ["keyup", true],
       ["compositionstart", true],
       ["compositionend", true],
       ["beforeinput", true],
@@ -183,36 +233,22 @@ describe("who owns which key", () => {
       { code: "Quote", altKey: true, shiftKey: true, key: "˙" },
       meta('"'),
     ],
-    // What Safari hands over when macOS arms an accent dead — recorded from
-    // this keyboard's Option-E and Option-N: keyCode 229, "the OS is
-    // composing", here merely Meta in an accent's clothing.
-    "Alt-E dead accent (´, 229) means M-e": [
-      { code: "KeyE", altKey: true, key: "´", keyCode: 229 },
-      meta("e"),
-    ],
-    "Alt-N dead accent (˜, 229) means M-n": [
-      { code: "KeyN", altKey: true, key: "˜", keyCode: 229 },
-      meta("n"),
-    ],
-    "Alt-E dead, 'Dead' and 229 together": [
-      { code: "KeyE", altKey: true, key: "Dead", keyCode: 229 },
-      meta("e"),
-    ],
-    // And the shape a real press actually has: Safari starts composing
-    // before the keydown of the accent itself, recorded from this page
-    // (compositionstart first, then keydown 229 with isComposing true).
-    "Alt-E dead while Safari composes": [
-      { code: "KeyE", altKey: true, key: "´", keyCode: 229, isComposing: true },
-      meta("e"),
-    ],
-    "Alt-N dead while Safari composes": [
-      { code: "KeyN", altKey: true, key: "˜", keyCode: 229, isComposing: true },
-      meta("n"),
-    ],
+    // Recorded from this keyboard under Colemak, where the P key sits at the
+    // position code calls KeyR: the composed glyph is the layout's, the base
+    // the keyCode carries — 80, the ASCII of P — never the position's R.
+    "Alt-P under Colemak means Meta-P, not the position's R": [{ code: "KeyR", altKey: true, key: "π", keyCode: 80 }, meta("p")],
   };
   for (const [name, [key, bytes]] of Object.entries(oursKeys)) {
     it(name, () => expect(press(key)).toEqual(ours(bytes)));
   }
+
+  it("remembers what the user typed for a code, for Option keys that ask later", () => {
+    // The layout's ground truth: a plain keydown records code -> character.
+    // An Option key whose keyCode carries no letter falls back to what was
+    // learned — a layout that does not report ASCII, a key never composed.
+    expect(press({ code: "KeyQ", key: "q", keyCode: 85 })).toEqual(TO_GHOSTTY); // plain q teaches KeyQ -> q
+    expect(press({ code: "KeyQ", altKey: true, key: "œ", keyCode: 12 })).toEqual(ours(meta("q")));
+  });
 
   // Keys ghostty-web encodes properly — control letters and digits, plain
   // text, shifted special keys — plus the Option keys this page chooses not
@@ -242,6 +278,42 @@ describe("who owns which key", () => {
   }
 });
 
+describe("a dead accent's letter rides its keyup", () => {
+  // What Safari hands over when macOS arms an accent dead — recorded from
+  // this keyboard's Option-U, Option-E and Option-N: keyCode 229, "the OS is
+  // composing", no letter anywhere in the keydown. The keyup's keyCode
+  // carries the layout's letter as its ASCII — 85 for the U key, 69 for the
+  // E key, under Colemak, where those keys sit at the positions code calls
+  // KeyI and KeyK — so the keydown is claimed (nothing else may answer the
+  // accent, whose leftovers the composition guard dissolves) and the letter
+  // leaves on the keyup, as the tty's Meta.
+  const deads: [Key, Key, string][] = [
+    [{ code: "KeyI", altKey: true, key: "¨", keyCode: 229, isComposing: true }, { code: "KeyI", keyCode: 85 }, meta("u")],
+    [{ code: "KeyK", altKey: true, key: "´", keyCode: 229, isComposing: true }, { code: "KeyK", keyCode: 69 }, meta("e")],
+    [{ code: "KeyN", altKey: true, key: "˜", keyCode: 229, isComposing: true }, { code: "KeyN", keyCode: 78 }, meta("n")],
+    [{ code: "KeyE", altKey: true, key: "´", keyCode: 229 }, { code: "KeyE", keyCode: 69 }, meta("e")],
+    [{ code: "KeyE", altKey: true, key: "Dead", keyCode: 229 }, { code: "KeyE", keyCode: 69 }, meta("e")],
+  ];
+  for (const [down, up, bytes] of deads) {
+    it(`${down.key} on ${down.code}: claimed on keydown, answered ${JSON.stringify(bytes)} on keyup`, () => {
+      expect(press(down)).toEqual(CLAIMED);
+      expect(release(up)).toEqual(answered(bytes));
+    });
+  }
+
+  it("leaves a keyup with no dead accent pending alone", () => {
+    expect(release({ code: "KeyM", keyCode: 77 })).toEqual(IGNORED);
+  });
+
+  it("answers from what was typed when the keyup carries no letter", () => {
+    // A layout whose keyup keyCode is not the letter's ASCII: the base the
+    // user typed for the code is the last word.
+    expect(press({ code: "KeyZ", key: "z", keyCode: 90 })).toEqual(TO_GHOSTTY); // plain z teaches KeyZ -> z
+    expect(press({ code: "KeyZ", altKey: true, key: "¨", keyCode: 229 })).toEqual(CLAIMED);
+    expect(release({ code: "KeyZ", keyCode: 0 })).toEqual(answered(meta("z")));
+  });
+});
+
 describe("a keystroke in the middle of an IME composition", () => {
   // Composition owns the keys it is busy building, so nothing is claimed —
   // Safari's shortcuts included, which it already had mid-composition because
@@ -256,4 +328,36 @@ describe("a keystroke in the middle of an IME composition", () => {
   for (const [name, key] of Object.entries(composing)) {
     it(`leaves ${name} to the IME`, () => expect(press(key)).toEqual(TO_GHOSTTY));
   }
+});
+
+describe("a composition end closes the swallow door and sweeps the debris", () => {
+  // A marked dead key can commit itself on the next keystroke however long
+  // after, so the swallow door closes only on a compositionend (its data read
+  // away) or a non-composition insert — never on a timer. And the container
+  // keeps none of the marked text: a composition that landed there leaves
+  // text nodes and a <BR> ghostty's own sweep never takes out.
+
+  it("reads a doomed composition's data away however late it commits", () => {
+    expect(press({ code: "KeyB", altKey: true, key: "´", keyCode: 229 })).toEqual(CLAIMED); // the door opens
+    expect(compositionEndEvent("´").data).toBe(""); // the commit lands a second later — or five
+  });
+
+  it("lets a composition end that was not the accent's through", () => {
+    // The end above consumed the door; this composition was never claimed.
+    expect(compositionEndEvent("é").data).toBe("é");
+  });
+
+  it("closes the door on the end, so the next composition is not doomed", () => {
+    expect(press({ code: "KeyD", altKey: true, key: "˜", keyCode: 229 })).toEqual(CLAIMED);
+    expect(compositionEndEvent("˜").data).toBe(""); // the accent's own end consumes the door
+    expect(compositionEndEvent("é").data).toBe("é"); // and it is closed
+  });
+
+  it("sweeps text nodes and <BR>s out of the container, canvas and textarea untouched", () => {
+    compositionEndEvent("");
+    const swept = container.childNodes.filter((n) => n.removed > 0);
+    const kept = container.childNodes.filter((n) => n.removed === 0);
+    expect(swept.map((n) => n.tagName ?? `TEXT:${n.data}`)).toEqual(["TEXT:´", "BR"]);
+    expect(kept.map((n) => n.tagName)).toEqual(["CANVAS", "TEXTAREA"]);
+  });
 });

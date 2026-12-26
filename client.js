@@ -76,6 +76,11 @@ const container = document.getElementById("terminal");
 const fitAddon = new FitAddon();
 terminal.loadAddon(fitAddon);
 terminal.open(container);
+// ghostty-web's open() ends by focusing the container — the contenteditable
+// element — and again on a timeout, so a focus queued after open()'s returns
+// lands last. The textarea is the composition target this page wants: a dead
+// key composed into the container leaves visible debris (see the sweep below).
+setTimeout(() => terminal.textarea?.focus(), 0);
 
 // --------------------------------------------------------------- theme sync --
 // Keep the cursor in step with the frame's flip: updateOptions() refuses a
@@ -146,7 +151,13 @@ document.fonts.ready.then(() => new Promise((r) => setTimeout(r, 120))).then(() 
 
 // Tap focuses the hidden input textarea directly; Terminal.focus() targets the
 // container whose beforeinput is prevented, which drops IME composed text.
+// ghostty-web's own canvas mousedown handler then refocuses the container —
+// contenteditable, so a dead key composed there lands as visible text nodes
+// (and a <BR> ghostty's cleanup never removes) instead of the textarea's
+// invisible marked text. A listener on the container sees mousedown after the
+// canvas's — so this puts the focus back before the next key can ask.
 container.addEventListener("pointerdown", () => terminal.textarea?.focus());
+container.addEventListener("mousedown", () => terminal.textarea?.focus());
 
 // ------------------------------------------------------------ context menu --
 // Right-click belongs to Emacs: xterm-mouse-mode reports the button down the
@@ -200,9 +211,23 @@ document.addEventListener("contextmenu", (event) => event.preventDefault());
 // (compositionstart, then keyCode 229, isComposing true, a popup over the
 // cursor to prove it), building an é nobody asked the terminal for; a tty
 // hears Meta-e, so answer that before the composition claims the keystroke.
+// The dead accent's keydown carries no letter at all — keyCode 229, the OS
+// mid-composition — so its answer waits for the keyup, whose keyCode carries
+// the layout's letter.
+//
+// The base is the key's under the layout actually in force, not the US
+// position `code` names: this keyboard types Colemak, where the U key sits at
+// the position code calls KeyI. The base comes from the OS's own answer,
+// three sources deep: what the user typed for this code (the layout's ground
+// truth, per physical key), then Safari's keyCode — the ASCII of the
+// character the key produced under non-US layouts, while US virtual codes for
+// letter positions stay below 65, so US falls through — then the US position
+// table below.
 //
 // Base characters per physical key, US QWERTY: unshifted then shifted — what
-// the key types with no Option at all, the character Meta prefixes.
+// the key types with no Option at all, the character Meta prefixes. The last
+// resort for letters and the only source for shifted punctuation, whose
+// shifted forms no keystroke reveals.
 const OPTION_BASES = {
   Digit1: "1!",
   Digit2: "2@",
@@ -227,10 +252,22 @@ const OPTION_BASES = {
   Slash: "/?",
 };
 
+// What the OS produced for each physical key when typed plain — the layout's
+// ground truth for that code, accumulated as the user types. A layout switch
+// leaves entries stale until the first plain key under the new layout
+// overwrites them; for letters the keyCode source covers the gap, and the
+// position table covers US.
+const typedBases = {};
+
+// Dead accents claimed on keydown whose letter waits for their keyup (see
+// the Option paragraph above): the codes the keyup listener must answer.
+const pendingDead = new Set();
+
 // Ownership of a keydown, asked before ghostty-web sees it: null when
 // ghostty-web's own handling is the right one, "browser" when the key is
-// Safari's and macOS' — ghostty-web must not even see it — or the bytes the
-// PTY gets in its place.
+// Safari's and macOS' — ghostty-web must not even see it — the bytes the PTY
+// gets in its place, or "dead" when a dead accent's keydown is claimed here
+// but its letter leaves on the keyup that carries it.
 function keyOwnership({ code, key, keyCode, isComposing, ctrlKey, metaKey, shiftKey, altKey }) {
   // The dead accent from the block above — already composing when its own
   // keydown arrives, so recognised before anything concedes to the keyboard
@@ -251,15 +288,37 @@ function keyOwnership({ code, key, keyCode, isComposing, ctrlKey, metaKey, shift
   // keyboard machinery is mid-flight; the dead accent above is the one
   // exception, machinery this page means to interrupt.
   if (altKey && (key.length === 1 || dead)) {
-    if (/^Key[A-Z]$/.test(code)) return shiftKey ? null : "\x1b" + code[3].toLowerCase();
+    if (/^Key[A-Z]$/.test(code)) {
+      // A dead accent's keydown carries no letter (keyCode 229 — the OS is
+      // composing); claim the keystroke here and let the keyup leave the
+      // answer, being the first event that carries the layout's letter.
+      if (dead) return "dead";
+      return shiftKey ? null : "\x1b" + layoutBase(code, keyCode);
+    }
     // Digits and punctuation are claimed only once Option has composed a
     // glyph over them — the sure sign the keystroke meant the modifier —
     // and it stays the layout's own business whether it composes at all.
     if (key.charCodeAt(0) > 0x7f && Object.hasOwn(OPTION_BASES, code)) {
-      return "\x1b" + OPTION_BASES[code][shiftKey ? 1 : 0];
+      // What the user typed for this code outranks the position table: under
+      // Colemak the Semicolon position types "o", not ";". Shifted forms
+      // stay the table's — no keystroke reveals them.
+      const base = !shiftKey && typedBases[code] !== undefined ? typedBases[code] : OPTION_BASES[code][shiftKey ? 1 : 0];
+      return "\x1b" + base;
     }
   }
   return null;
+}
+
+// The layout's base character for a physical key, most observed source first:
+// what the user typed for this code (the OS's own answer), then Safari's
+// keyCode — under a non-US layout the ASCII of the character the key produced
+// (recorded: 85 for the U key under Colemak; US virtual codes for letter
+// positions never reach 65, so US falls through) — then the US position code
+// names, right under US and a last resort elsewhere.
+function layoutBase(code, keyCode) {
+  if (typedBases[code] !== undefined) return typedBases[code];
+  if (keyCode >= 65 && keyCode <= 90) return String.fromCharCode(keyCode).toLowerCase();
+  return code[3].toLowerCase();
 }
 
 // Asking first means capturing on `document`: ghostty-web listens for keydown
@@ -272,18 +331,43 @@ function keyOwnership({ code, key, keyCode, isComposing, ctrlKey, metaKey, shift
 document.addEventListener(
   "keydown",
   (event) => {
-    // The composing and dead-key guards are part of the answer now: what
-    // belongs to the OS's keyboard machinery is settled per keystroke, not
-    // by stepping aside before asking any questions.
+    // What the OS produced for this physical key, recorded for the Option
+    // keys that ask later: plain and unshifted only — a shifted or composing
+    // key is not the base. The composing and dead-key guards are part of the
+    // answer now: what belongs to the OS's keyboard machinery is settled per
+    // keystroke, not by stepping aside before asking any questions.
+    if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing && event.keyCode !== 229 && event.key.length === 1) {
+      typedBases[event.code] = event.key;
+    }
     const owned = keyOwnership(event);
     if (owned === null) return;
     event.stopPropagation();
     if (owned === "browser") return;
     event.preventDefault();
+    if (owned === "dead") {
+      // The accent's keydown is claimed — nothing else may answer it — and
+      // the accent Safari began before the keystroke outlives it, so dissolve
+      // the input context it was composing in; the letter itself leaves on
+      // the keyup below.
+      pendingDead.add(event.code);
+      abandonComposition();
+      return;
+    }
     terminal.input(owned, true); // true: out through onData, i.e. down the PTY
-    // The accent Safari began before the keystroke outlives it; dissolve
-    // the input context it was composing in so its leftovers never arrive.
-    if (event.keyCode === 229) abandonComposition();
+  },
+  true,
+);
+
+document.addEventListener(
+  "keyup",
+  (event) => {
+    // The dead accent's answer: the keydown's keyCode was 229 — the OS was
+    // composing, no letter in that event — while the keyup's keyCode carries
+    // the layout's letter (layoutBase reads it). A few milliseconds after the
+    // key went down is the whole cost of the layout's letter instead of the
+    // US position's.
+    if (!pendingDead.delete(event.code)) return;
+    terminal.input("\x1b" + layoutBase(event.code, event.keyCode), true);
   },
   true,
 );
@@ -299,8 +383,11 @@ document.addEventListener(
 // prevented and stopped. The door stands only while that composition is the
 // live one — typing during it belongs to the dead accent anyway, and the OS
 // routes it into the composition rather than to the terminal — and closes
-// when the composition ends, with a timer behind it for one that ends
-// without saying so, so no later input method loses a keystroke to it.
+// when the machinery says it is done: a compositionend, the accent's last
+// word whatever it committed, or the first insert that is not the accent's.
+// The accent is not finished on a schedule — a marked dead key can commit
+// itself on the next keystroke however long after — so the door must not run
+// on a timer.
 let swallowing = false;
 let composing = false;
 function abandonComposition() {
@@ -310,7 +397,19 @@ function abandonComposition() {
     el.blur();
     el.focus();
   }
-  setTimeout(() => (swallowing = false), 250);
+}
+
+// The container is contenteditable, so a composition that landed there —
+// focus slipped to it somewhere — leaves its marked text behind as a text
+// node, and the commit's own cleanup leaves a <BR> that ghostty-web's sweep
+// (text nodes only) never takes out: a line of the viewport reserved for
+// nothing until reload. Neither is ever legitimate here — the container's
+// only children are the canvas and the textarea — so the end of every
+// composition takes out both.
+function sweepCompositionDebris() {
+  for (const node of Array.from(container.childNodes)) {
+    if (node.nodeType === 3 || (node.nodeType === 1 && node.tagName === "BR")) node.remove();
+  }
 }
 document.addEventListener("compositionstart", () => (composing = true), true);
 document.addEventListener("compositionend", (event) => {
@@ -322,6 +421,7 @@ document.addEventListener("compositionend", (event) => {
       Object.defineProperty(event, "data", { value: "" }); // ghostty-web sends its data; today it has none
     } catch {}
   }
+  sweepCompositionDebris(); // whatever the container kept of the marked text
 }, true);
 document.addEventListener(
   "beforeinput",

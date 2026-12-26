@@ -83,7 +83,7 @@ load-bearing: renaming or moving one fails the suite. `bun test`, no browser.
 
 ghostty-web ends every key it maps with `preventDefault` — whether or not it
 had anything to send — and its encoder has no Super modifier, so ownership is
-asked per keystroke, on a document-capture listener, before the renderer sees
+asked per keystroke, on document-capture listeners, before the renderer sees
 it. The policy, in one breath:
 
 - **Cmd belongs to browser and macOS:** handed back untouched (stopPropagation
@@ -99,10 +99,14 @@ it. The policy, in one breath:
   the Option key produces, and the encoder swallows those — a dead modifier.
   So every composed Option keystroke goes down the PTY as ESC plus the
   physical key's *base* character (Ghostty's `macos-option-as-alt` semantics);
-  only shifted letters keep their glyph, since Ó beats M-S-F. Dead accents
-  arrive as keyCode 229 with the composition already started (Safari begins it
-  before the keystroke's own keydown): answer Meta-letter ahead of the
-  composition, then dissolve it before its leftovers reach the PTY.
+  only shifted letters keep their glyph, since Ó beats M-S-F. `code` names US
+  positions and this keyboard types Colemak, so the base comes from the OS's
+  own answer — what the user typed for that code (`typedBases`), then
+  Safari's keyCode (the ASCII of the produced character under non-US layouts;
+  US virtual codes for letter positions never reach 65), then the US table.
+  Dead accents arrive as keyCode 229 with the composition already started:
+  the keydown is claimed and dissolved, but the letter rides the keyup — the
+  first event whose keyCode carries it.
 
 Full reasoning lives in the comment block above `keyOwnership` and
 `test/key-ownership.test.ts` pins every case.
@@ -145,7 +149,17 @@ the floor says it means; the tab is a terminal, keystroke is keystroke.
   the frame already draws. The browser context menu is cancelled outright:
   right-click reports down the PTY and Emacs paints its own menu in the grid.
 - Tap focuses the hidden IME textarea directly; `Terminal.focus()` targets the
-  container, whose prevented `beforeinput` drops composed text.
+  container, whose prevented `beforeinput` drops composed text. The container
+  is also `contenteditable` (ghostty-web makes it so), so a dead key composed
+  there — focus slipped to it — leaves visible text nodes and a `<BR>`
+  ghostty's cleanup (text nodes only) never removes, reserving a line of the
+  viewport until reload. ghostty-web's canvas `mousedown` handler and `open()`
+  focus the container; the page puts the textarea back on `mousedown` (a
+  container listener sees it after the canvas's) and after open, and sweeps
+  text nodes and `<BR>`s at every composition end. The swallow door that eats
+  the accents closes on `compositionend` or a non-composition `beforeinput`,
+  never on a timer: a marked dead key can commit itself on the next keystroke
+  however long after.
 
 ## TCC and the cold boot (bin/shell)
 
