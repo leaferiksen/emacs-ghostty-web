@@ -422,6 +422,11 @@ document.addEventListener("compositionend", (event) => {
     } catch {}
   }
   sweepCompositionDebris(); // whatever the container kept of the marked text
+  // A cancelled dead key leaves its marked text in the textarea — WebKit does
+  // not take it back — so empty it here, where every composition ends.
+  // ghostty-web forwards committed text from the event's data, never from
+  // the value, so nothing legitimate is lost by emptying it.
+  if (event.target?.tagName === "TEXTAREA") event.target.value = "";
 }, true);
 document.addEventListener(
   "beforeinput",
@@ -433,14 +438,6 @@ document.addEventListener(
     }
     event.preventDefault();
     event.stopPropagation();
-  },
-  true,
-);
-document.addEventListener(
-  "input",
-  (event) => {
-    if (!swallowing || !composing) return;
-    if (event.target.tagName === "TEXTAREA") event.target.value = ""; // marked-text debris, for tidiness
   },
   true,
 );

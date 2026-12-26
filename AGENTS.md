@@ -155,11 +155,12 @@ the floor says it means; the tab is a terminal, keystroke is keystroke.
   ghostty's cleanup (text nodes only) never removes, reserving a line of the
   viewport until reload. ghostty-web's canvas `mousedown` handler and `open()`
   focus the container; the page puts the textarea back on `mousedown` (a
-  container listener sees it after the canvas's) and after open, and sweeps
-  text nodes and `<BR>`s at every composition end. The swallow door that eats
-  the accents closes on `compositionend` or a non-composition `beforeinput`,
-  never on a timer: a marked dead key can commit itself on the next keystroke
-  however long after.
+  container listener sees it after the canvas's) and after open, and at every
+  composition end sweeps text nodes and `<BR>`s out of the container and
+  empties the textarea a cancelled dead key left marked in — WebKit does not
+  take it back. The swallow door that eats the accents closes on
+  `compositionend` or a non-composition `beforeinput`, never on a timer: a
+  marked dead key can commit itself on the next keystroke however long after.
 
 ## TCC and the cold boot (bin/shell)
 

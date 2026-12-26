@@ -97,10 +97,10 @@ function makeClient() {
   };
   // A fake compositionend. The handler reads the data away with
   // defineProperty when the door was open — the stub's data is writable, so
-  // a test can see what became of it — and sweeps the container's debris
-  // either way.
-  const compositionEndEvent = (data: string) => {
-    const event = { data };
+  // a test can see what became of it — sweeps the container's debris, and
+  // empties a textarea target's value, either way.
+  const compositionEndEvent = (data: string, target?: { tagName: string; value?: string }) => {
+    const event = { data, target };
     compositionEnd?.fn(event as never);
     return event;
   };
@@ -153,7 +153,6 @@ describe("the keydown listener", () => {
       ["compositionstart", true],
       ["compositionend", true],
       ["beforeinput", true],
-      ["input", true],
     ]);
   });
 
@@ -359,5 +358,20 @@ describe("a composition end closes the swallow door and sweeps the debris", () =
     const kept = container.childNodes.filter((n) => n.removed === 0);
     expect(swept.map((n) => n.tagName ?? `TEXT:${n.data}`)).toEqual(["TEXT:´", "BR"]);
     expect(kept.map((n) => n.tagName)).toEqual(["CANVAS", "TEXTAREA"]);
+  });
+
+  it("empties the textarea a cancelled dead key left marked in", () => {
+    // WebKit does not take a cancelled dead key's marked text back: the
+    // textarea kept one accent per press until this cleared it at the end.
+    // ghostty-web forwards committed text from the event's data, never from
+    // the value, so emptying it costs nothing legitimate.
+    const ta = { tagName: "TEXTAREA", value: "´´" };
+    expect(press({ code: "KeyK", altKey: true, key: "´", keyCode: 229 })).toEqual(CLAIMED);
+    compositionEndEvent("", ta);
+    expect(ta.value).toBe("");
+    // The container is not a textarea: its debris is the sweep's job.
+    const div = { tagName: "DIV", value: "kept" };
+    compositionEndEvent("", div);
+    expect(div.value).toBe("kept");
   });
 });
